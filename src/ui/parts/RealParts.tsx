@@ -4,7 +4,7 @@
 import { useId } from 'react';
 import type { PartProps } from './PartView';
 
-const LED_RGB: Record<string, [number, number, number]> = {
+export const LED_RGB: Record<string, [number, number, number]> = {
   red: [255, 40, 40],
   green: [40, 230, 70],
   yellow: [255, 210, 30],

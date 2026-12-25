@@ -12,7 +12,7 @@ import { IssueCard } from './Problems';
 import { PartInspector } from './PartInspector';
 import { KIND_LABEL, masterProject, wireNote } from '../library/masters/study';
 
-function PropInput({ def, value, onChange }: { def: PropDef; value: any; onChange: (v: any, history?: boolean) => void }) {
+export function PropInput({ def, value, onChange }: { def: PropDef; value: any; onChange: (v: any, history?: boolean) => void }) {
   if (def.type === 'boolean')
     return <input type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} aria-label={def.label} />;
   if (def.type === 'select')

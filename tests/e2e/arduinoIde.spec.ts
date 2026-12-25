@@ -9,9 +9,8 @@ async function openLab(page: Page) {
   await page.waitForFunction(() => (window as any).__rpi5sim?.useApp.getState().runtimeState === 'ready', null, { timeout: 120_000 });
   await page.getByTestId('tab-arduino').click();
   await expect(page.getByTestId('arduino-lab')).toBeVisible();
-  // the default project holds a Raspberry Pi: start a clean Arduino circuit
-  await page.getByTestId('lab-welcome-new').click();
-  await expect(page.getByTestId('lab-welcome')).toHaveCount(0);
+  // the workbench opens its own Arduino project (the default project holds a Raspberry Pi)
+  await expect.poll(() => page.evaluate(() => (window as any).__rpi5sim.useApp.getState().doc.components.map((c: any) => c.type).join(','))).toBe('arduino_uno,breadboard');
   return errors;
 }
 
@@ -145,9 +144,12 @@ test('Serial Monitor and Plotter show what the sketch prints; the 3D board can b
 
 test('workbench: parts with real pictures, DHT22 in the circuit and in 3D, Start Simulation, Arabic keeps the IDE left-to-right', async ({ page }) => {
   const errors = await openLab(page);
-  // simple canvas: no minimap, no pin squares until hover, the parts panel with pictures
+  // simple canvas: no minimap, no pin squares until hover; every component in the parts panel
   await expect(page.getByTestId('minimap')).toHaveCount(0);
-  await expect(page.getByTestId('lab-parts').locator('.lab-tile')).not.toHaveCount(0);
+  const total = await page.locator('.lab-tile').count();
+  expect(total).toBeGreaterThan(110);
+  for (const ty of ['arduino_uno', 'dht22', 'bme280', 'mq135', 'l298n', 'oled_ssd1306', 'ws2812_strip', 'relay_module', 'hc595']) await expect(page.getByTestId(`lab-part-${ty}`)).toHaveCount(1);
+  await expect(page.getByTestId('lab-part-rpi5')).toHaveCount(0);
   await page.getByTestId('lab-search').fill('dht');
   await expect(page.getByTestId('lab-part-dht22')).toBeVisible();
   await expect(page.getByTestId('lab-part-led')).toHaveCount(0);
@@ -159,10 +161,25 @@ test('workbench: parts with real pictures, DHT22 in the circuit and in 3D, Start
   expect(types).toEqual(expect.arrayContaining(['arduino_uno', 'breadboard', 'dht22', 'led']));
   const dht = await page.evaluate(() => (window as any).__rpi5sim.useApp.getState().doc.components.find((c: any) => c.type === 'dht22').id);
 
+  // the properties card of the selected DHT22 sets its temperature and humidity
+  await page.evaluate((id) => (window as any).__rpi5sim.useApp.getState().select([id]), dht);
+  await expect(page.getByTestId('lab-card')).toContainText('DHT22');
+  await page.getByTestId('lab-prop-temperature').locator('input[type=number]').fill('31.5');
+  await page.getByTestId('lab-prop-humidity').locator('input[type=number]').fill('72');
+  const props = await page.evaluate((id) => (window as any).__rpi5sim.useApp.getState().doc.components.find((c: any) => c.id === id).props, dht);
+  expect(props.temperature).toBe(31.5);
+  expect(props.humidity).toBe(72);
+
   // 3D: the DHT22 stands on the desk next to the Uno
   await page.getByTestId('lab-view-3d').click();
   await expect(page.locator(`[data-part="${dht}"]`)).toBeVisible();
   await expect(page.locator(`[data-part="${dht}"].upright`)).toHaveCount(1);
+  // clicking a part in 3D selects it and opens its card
+  await page.evaluate(() => (window as any).__rpi5sim.useApp.getState().select([]));
+  await expect(page.getByTestId('lab-card')).toHaveCount(0);
+  const face = (await page.locator(`[data-part="${dht}"] svg`).first().boundingBox())!;
+  await page.mouse.click(face.x + face.width / 2, face.y + face.height / 2);
+  await expect(page.getByTestId('lab-card')).toContainText('DHT22');
   await page.getByTestId('lab-view-circuit').click();
 
   // Start Simulation builds the sketch and runs it on the Uno
@@ -178,5 +195,26 @@ test('workbench: parts with real pictures, DHT22 in the circuit and in 3D, Start
   await expect(page.getByTestId('arduino-ide')).toHaveAttribute('dir', 'ltr');
   expect(await page.locator('.ino-editor .cm-content').evaluate((e) => getComputedStyle(e).direction)).toBe('ltr');
   await page.evaluate(() => (window as any).__rpi5sim.useApp.getState().setLang('en'));
+  expect(errors).toEqual([]);
+});
+
+test('the workbench keeps its own Arduino projects and gives the other tabs their project back', async ({ page }) => {
+  const errors = await openLab(page);
+  const first = await page.evaluate(() => (window as any).__rpi5sim.useApp.getState().doc.id);
+  await page.getByTestId('lab-part-buzzer').click();
+  // leave: the Circuit tab gets the Raspberry Pi project back
+  await page.getByTestId('tab-circuit').click();
+  await expect.poll(() => page.evaluate(() => (window as any).__rpi5sim.useApp.getState().doc.components.some((c: any) => c.type === 'rpi5'))).toBe(true);
+  // come back: the same Arduino project, with the buzzer
+  await page.getByTestId('tab-arduino').click();
+  await expect.poll(() => page.evaluate(() => (window as any).__rpi5sim.useApp.getState().doc.id)).toBe(first);
+  expect(await page.evaluate(() => (window as any).__rpi5sim.useApp.getState().doc.components.some((c: any) => c.type === 'buzzer'))).toBe(true);
+  // a second project from the Projects menu, then switch back to the first one
+  await page.getByTestId('lab-projects-btn').click();
+  await page.getByTestId('lab-new').click();
+  await expect.poll(() => page.evaluate(() => (window as any).__rpi5sim.useApp.getState().doc.id)).not.toBe(first);
+  await page.getByTestId('lab-projects-btn').click();
+  await page.getByTestId(`lab-project-${first}`).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__rpi5sim.useApp.getState().doc.id)).toBe(first);
   expect(errors).toEqual([]);
 });

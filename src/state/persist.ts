@@ -15,6 +15,13 @@ export interface ProjectMeta {
   createdAt: number;
   parts: number;
   exampleId?: string;
+  /** an Arduino workbench project: an Arduino Uno and no other controller */
+  arduino?: boolean;
+}
+
+const OTHER_CONTROLLERS = new Set(['rpi5', 'esp32_devkitc', 'wb74']);
+export function isArduinoDoc(d: Pick<ProjectDoc, 'components'>) {
+  return d.components.some((c) => c.type === 'arduino_uno') && !d.components.some((c) => OTHER_CONTROLLERS.has(c.type));
 }
 
 let store: ReturnType<typeof createStore> | null = null;
@@ -36,7 +43,7 @@ export async function saveProject(doc: ProjectDoc): Promise<void> {
   const d = { ...doc, updatedAt: Date.now() };
   await set(`project:${d.id}`, d, db());
   const idx = ((await get<ProjectMeta[]>('index', db())) ?? []).filter((m) => m.id !== d.id);
-  idx.push({ id: d.id, name: d.name, updatedAt: d.updatedAt, createdAt: d.createdAt, parts: d.components.length, exampleId: d.exampleId });
+  idx.push({ id: d.id, name: d.name, updatedAt: d.updatedAt, createdAt: d.createdAt, parts: d.components.length, exampleId: d.exampleId, arduino: isArduinoDoc(d) });
   await set('index', idx, db());
   await set('last', d.id, db());
 }
