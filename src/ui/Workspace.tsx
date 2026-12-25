@@ -27,7 +27,7 @@ type Drag =
   | { kind: 'press'; comp: string }
   | { kind: 'minimap' };
 
-const DEVICE_TYPES = new Set(['lcd1602_i2c', 'lcd2004_i2c', 'oled_ssd1306', 'nextion', 'ws2812_strip', 'seven_segment', 'tm1637', 'tft_st7735']);
+export const DEVICE_TYPES = new Set(['lcd1602_i2c', 'lcd2004_i2c', 'oled_ssd1306', 'nextion', 'ws2812_strip', 'seven_segment', 'tm1637', 'tft_st7735']);
 const PRESSABLE = new Set(['button', 'switch', 'dip_switch']);
 const MIN_K = 0.1;
 const MAX_K = 6;
@@ -125,7 +125,8 @@ export function circuitBounds(comps: ComponentInstance[], paths: WirePathInfo[] 
   return { x0, y0, x1, y1 };
 }
 
-export function Workspace() {
+export function Workspace({ variant = 'full' }: { variant?: 'full' | 'lab' } = {}) {
+  const lab = variant === 'lab';
   useSimVersion();
   const t = useT();
   const doc = useApp((s) => s.doc);
@@ -779,7 +780,7 @@ export function Workspace() {
   const bgStyle = vs.background ? { background: vs.background } : undefined;
 
   return (
-    <div className="workspace" ref={rootRef} onDragOver={(e) => e.preventDefault()} onDrop={onDrop} style={bgStyle}>
+    <div className={`workspace ${lab ? 'ws-lab' : ''}`} ref={rootRef} onDragOver={(e) => e.preventDefault()} onDrop={onDrop} style={lab ? undefined : bgStyle}>
       <svg
         ref={svgRef}
         className={`ws-svg ${space || drag?.kind === 'pan' ? 'panning' : ''} ${space ? 'pan-ready' : ''} ${wiring ? 'wiring' : ''} pins-${vs.pinShape}`}
@@ -875,7 +876,51 @@ export function Workspace() {
           )}
         </g>
       </svg>
-      <div className="ws-toolbar" role="toolbar" aria-label={t('Workspace tools')}>
+      {lab && (
+        <div className="lab-tools" role="toolbar" aria-label={t('Workspace tools')}>
+          <button onClick={() => useApp.getState().rotateSelected()} title={t('Rotate (R)')} aria-label={t('Rotate')} disabled={!selection.length} data-testid="lab-rotate">
+            ⟳
+          </button>
+          <button onClick={() => useApp.getState().deleteSelected()} title={t('Delete (Del)')} aria-label={t('Delete')} disabled={!selection.length && !selectedWire} data-testid="lab-delete">
+            🗑
+          </button>
+          <button onClick={() => useApp.getState().undo()} title={t('Undo (Ctrl+Z)')} aria-label={t('Undo')} data-testid="undo">
+            ↶
+          </button>
+          <button onClick={() => useApp.getState().redo()} title={t('Redo (Ctrl+Y)')} aria-label={t('Redo')} data-testid="redo">
+            ↷
+          </button>
+          <span className="sep" />
+          <span className="lab-tools-label">{t('Wire colour')}</span>
+          {(['red', 'black', 'blue', 'green', 'yellow', 'orange'] as const).map((n) => {
+            const c = (WIRE_COLORS as Record<string, string>)[n];
+            const selW = selectedWire ? doc.wires.find((w) => w.id === selectedWire) : null;
+            const on = selW ? selW.color === c : wireColor === c;
+            return (
+              <button
+                key={n}
+                className={`swatch ${on ? 'on' : ''}`}
+                style={{ background: c }}
+                onClick={() => (selW ? useApp.getState().updateWire(selW.id, { color: c }) : setWireColor(c))}
+                title={t(n)}
+                aria-label={`${t('Wire colour')} ${n}`}
+                data-testid={`lab-color-${n}`}
+              />
+            );
+          })}
+          <span className="grow" />
+          <button onClick={() => zoomAt(1.25)} title={t('Zoom in (+)')} aria-label={t('Zoom in')} data-testid="zoom-in">
+            ＋
+          </button>
+          <button onClick={() => zoomAt(0.8)} title={t('Zoom out (−)')} aria-label={t('Zoom out')} data-testid="zoom-out">
+            －
+          </button>
+          <button onClick={() => fit()} title={t('Fit to screen (F)')} aria-label={t('Fit to screen')} data-testid="fit">
+            ⤢
+          </button>
+        </div>
+      )}
+      {!lab && <div className="ws-toolbar" role="toolbar" aria-label={t('Workspace tools')}>
         <button onClick={() => zoomAt(1.25)} title={t('Zoom in (+)')} aria-label={t('Zoom in')} data-testid="zoom-in">
           ＋
         </button>
@@ -963,9 +1008,9 @@ export function Workspace() {
         >
           ⛶
         </button>
-      </div>
+      </div>}
       {viewMenu && <ViewPanel vs={vs} onClose={() => setViewMenu(false)} />}
-      {vs.minimap && comps.length > 0 && <MiniMap view={view} paths={paths} onMove={(v) => setView(v)} svg={svgRef} />}
+      {!lab && vs.minimap && comps.length > 0 && <MiniMap view={view} paths={paths} onMove={(v) => setView(v)} svg={svgRef} />}
       <div className="ws-status">
         <span>
           {wiring

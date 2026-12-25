@@ -10,7 +10,7 @@ import { Dock } from './Dock';
 import { CodePane } from './CodePane';
 
 const NextionTab = lazy(() => import('./nextion/NextionTab'));
-const ArduinoIde = lazy(() => import('./ide/ArduinoIde'));
+const ArduinoIde = lazy(() => import('./ide/Lab'));
 const FarmTab = lazy(() => import('./farm/FarmTab'));
 const WebTab = lazy(() => import('./web/WebTab'));
 const ExportDialog = lazy(() => import('./ExportDialog'));

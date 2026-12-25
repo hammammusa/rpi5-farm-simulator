@@ -9,8 +9,8 @@ import { UnoBoard2D } from '../parts/UnoBoard2D';
 import { UNO_BX, UNO_PIN_XY, UNO_H } from '../../engine/parts/uno';
 
 /** px per board unit (0.01") */
-const S = 2;
-const W = 290;
+export const S = 2;
+export const W = 290;
 
 interface BoxProps {
   x: number;
@@ -29,7 +29,7 @@ interface BoxProps {
 }
 
 /** rectangular solid standing on the board: x/y/w/d footprint, h height, z elevation (board units) */
-function Box({ x, y, w, d, h, z = 0, top, side, front, topChildren, title, onClick, className }: BoxProps) {
+export function Box({ x, y, w, d, h, z = 0, top, side, front, topChildren, title, onClick, className }: BoxProps) {
   const base: CSSProperties = { position: 'absolute', left: x * S, top: y * S, width: w * S, height: d * S, transformStyle: 'preserve-3d', transform: `translateZ(${z * S}px)` };
   const face = (style: CSSProperties, bg: string): CSSProperties => ({ position: 'absolute', background: bg, backfaceVisibility: 'visible', ...style });
   const fr = front ?? side;
@@ -45,7 +45,7 @@ function Box({ x, y, w, d, h, z = 0, top, side, front, topChildren, title, onCli
 }
 
 /** vertical cylinder as stacked rings (electrolytic capacitor, reset cap) */
-function Cylinder({ cx, cy, r, h, z = 0, body, cap, rings = 10, children, title, onClick }: { cx: number; cy: number; r: number; h: number; z?: number; body: string; cap: string; rings?: number; children?: ReactNode; title?: string; onClick?(): void }) {
+export function Cylinder({ cx, cy, r, h, z = 0, body, cap, rings = 10, children, title, onClick }: { cx: number; cy: number; r: number; h: number; z?: number; body: string; cap: string; rings?: number; children?: ReactNode; title?: string; onClick?(): void }) {
   return (
     <div style={{ position: 'absolute', left: (cx - r) * S, top: (cy - r) * S, width: 2 * r * S, height: 2 * r * S, transformStyle: 'preserve-3d', transform: `translateZ(${z * S}px)` }} title={title} onClick={onClick}>
       {Array.from({ length: rings }, (_, i) => (
@@ -56,7 +56,7 @@ function Cylinder({ cx, cy, r, h, z = 0, body, cap, rings = 10, children, title,
   );
 }
 
-function shade(color: string, k: number) {
+export function shade(color: string, k: number) {
   const m = /^#([0-9a-f]{6})$/i.exec(color);
   if (!m) return color;
   const n = parseInt(m[1], 16);
@@ -87,11 +87,9 @@ const DEFAULT_VIEW = { rx: 48, rz: -14, zoom: 1 };
 
 export function UnoBoard3D({ v, usb, wired, onReset }: UnoBoard3DProps) {
   const [view, setView] = useState(DEFAULT_VIEW);
-  const [pressed, setPressed] = useState(false);
   const drag = useRef<{ x: number; y: number; rx: number; rz: number } | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(0.6);
-  const on = !!v?.on;
   // scale the board to the pane (the 3D projection needs some margin around it)
   useEffect(() => {
     const el = host.current;
@@ -100,23 +98,6 @@ export function UnoBoard3D({ v, usb, wired, onReset }: UnoBoard3DProps) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-
-  const top2d = useMemo(
-    () => (
-      <svg width={W * S} height={UNO_H * S} viewBox={`0 0 ${W} ${UNO_H}`} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}>
-        <UnoBoard2D v={v} />
-      </svg>
-    ),
-    [v],
-  );
-
-  const headers: [number, number, number][] = [
-    [UNO_PIN_XY.SCL.x - 5, 5, 10],
-    [UNO_PIN_XY.D7.x - 5, 5, 8],
-    [UNO_PIN_XY.IOREF.x - 15, 195, 8],
-    [UNO_PIN_XY.A0.x - 5, 195, 6],
-  ];
-
   return (
     <div
       ref={host}
@@ -138,7 +119,34 @@ export function UnoBoard3D({ v, usb, wired, onReset }: UnoBoard3DProps) {
       onDoubleClick={() => setView(DEFAULT_VIEW)}
     >
       <div className="uno3d-stage" style={{ transform: `translate(-50%, -50%) scale(${view.zoom * fit}) rotateX(${view.rx}deg) rotateZ(${view.rz}deg)` }}>
-        <div className="uno3d-board" style={{ width: W * S, height: UNO_H * S }} data-rx={view.rx.toFixed(0)} data-rz={view.rz.toFixed(0)}>
+        <UnoModel3D v={v} usb={usb} wired={wired} onReset={onReset} data={{ rx: view.rx, rz: view.rz }} />
+      </div>
+    </div>
+  );
+}
+
+/** the board itself (PCB, connectors, chips, headers, LEDs) in board units × S, origin top-left */
+export function UnoModel3D({ v, usb, wired, onReset, data, style }: UnoBoard3DProps & { data?: { rx: number; rz: number }; style?: CSSProperties }) {
+  const [pressed, setPressed] = useState(false);
+  const on = !!v?.on;
+  const top2d = useMemo(
+    () => (
+      <svg width={W * S} height={UNO_H * S} viewBox={`0 0 ${W} ${UNO_H}`} style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}>
+        <UnoBoard2D v={v} />
+      </svg>
+    ),
+    [v],
+  );
+
+  const headers: [number, number, number][] = [
+    [UNO_PIN_XY.SCL.x - 5, 5, 10],
+    [UNO_PIN_XY.D7.x - 5, 5, 8],
+    [UNO_PIN_XY.IOREF.x - 15, 195, 8],
+    [UNO_PIN_XY.A0.x - 5, 195, 6],
+  ];
+
+  return (
+        <div className="uno3d-board" style={{ width: W * S, height: UNO_H * S, ...style }} data-rx={data?.rx.toFixed(0)} data-rz={data?.rz.toFixed(0)}>
           {/* soft shadow on the desk */}
           <div style={{ position: 'absolute', left: UNO_BX * S, top: 0, width: (W - UNO_BX) * S, height: UNO_H * S, background: 'rgba(0,0,0,0.38)', filter: 'blur(14px)', transform: 'translateZ(-14px)' }} />
           {/* PCB, 1.6 mm thick */}
@@ -222,7 +230,5 @@ export function UnoBoard3D({ v, usb, wired, onReset }: UnoBoard3DProps) {
           {on && v?.tx && <div className="uno3d-glow" style={{ left: (UNO_BX + 95) * S, top: 64 * S, background: '#ffb020' }} />}
           {on && v?.rx && <div className="uno3d-glow" style={{ left: (UNO_BX + 95) * S, top: 76 * S, background: '#ffb020' }} />}
         </div>
-      </div>
-    </div>
   );
 }

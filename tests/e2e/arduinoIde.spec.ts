@@ -1,14 +1,24 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// The "Arduino IDE" tab: a simulated Arduino IDE 2.x driving a simulated Arduino Uno.
-async function openIde(page: Page) {
+// The "Arduino IDE" tab: a simple Arduino workbench (canvas, parts panel, 3D view, Start
+// Simulation) with a "Code" panel that is a simulated Arduino IDE 2.x driving the simulated Uno.
+async function openLab(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('./');
   await page.waitForFunction(() => (window as any).__rpi5sim?.useApp.getState().runtimeState === 'ready', null, { timeout: 120_000 });
   await page.getByTestId('tab-arduino').click();
+  await expect(page.getByTestId('arduino-lab')).toBeVisible();
+  // the default project holds a Raspberry Pi: start a clean Arduino circuit
+  await page.getByTestId('lab-welcome-new').click();
+  await expect(page.getByTestId('lab-welcome')).toHaveCount(0);
+  return errors;
+}
+
+async function openIde(page: Page) {
+  const errors = await openLab(page);
+  await page.getByTestId('lab-code').click();
   await expect(page.getByTestId('arduino-ide')).toBeVisible();
-  await page.getByTestId('connect-uno').first().click();
   await expect(page.getByTestId('ide-status')).toContainText(/Arduino Uno on COM\d+/);
   return errors;
 }
@@ -46,7 +56,7 @@ test('new sketch, Blink example, Verify size report, Upload, L LED blinks, RESET
   await expect(page.getByTestId('ide-notice').filter({ hasText: 'Done compiling.' })).toBeVisible();
 
   await page.getByTestId('ide-upload').click();
-  await expect(page.getByTestId('ide-hardware')).toContainText('Running', { timeout: 180_000 });
+  await expect(page.getByTestId('lab-sim')).toContainText('Stop Simulation', { timeout: 180_000 });
   await expect(page.getByTestId('ide-notice').filter({ hasText: 'Done uploading.' })).toBeVisible();
   const lit: boolean[] = [];
   for (let i = 0; i < 14; i++) {
@@ -56,11 +66,14 @@ test('new sketch, Blink example, Verify size report, Upload, L LED blinks, RESET
   expect(lit.some((x) => x)).toBe(true);
   expect(lit.some((x) => !x)).toBe(true);
 
-  await expect(page.getByTestId('uno-3d')).toBeVisible();
+  await page.getByTestId('lab-view-3d').click();
+  await expect(page.getByTestId('bench-3d')).toBeVisible();
   // press the red RESET push-button on the 3D board: the sketch restarts (board keeps running)
   const cap = (await page.locator('[data-reset] > div > div').last().boundingBox())!;
   await page.mouse.click(cap.x + cap.width / 2, cap.y + cap.height / 2);
-  await expect(page.getByTestId('ide-hardware')).toContainText('Running');
+  await expect(page.getByTestId('lab-sim')).toContainText('Stop Simulation');
+  await page.getByTestId('lab-sim').click();
+  await expect(page.getByTestId('lab-sim')).toContainText('Start Simulation');
   expect(errors).toEqual([]);
 });
 
@@ -102,9 +115,10 @@ test('Serial Monitor and Plotter show what the sketch prints; the 3D board can b
   await openIde(page);
   await openExample(page, '01.Basics', 'AnalogReadSerial');
   await page.getByRole('button', { name: 'ADD THE EXAMPLE CIRCUIT' }).click();
-  await page.getByTestId('hw-board').click();
+  await expect.poll(() => page.evaluate(() => (window as any).__rpi5sim.useApp.getState().doc.components.some((c: any) => c.type === 'potentiometer'))).toBe(true);
+  await page.getByTestId('lab-view-3d').click();
   await page.getByTestId('ide-upload').click();
-  await expect(page.getByTestId('ide-hardware')).toContainText('Running', { timeout: 180_000 });
+  await expect(page.getByTestId('lab-sim')).toContainText('Stop Simulation', { timeout: 180_000 });
   await page.getByTestId('tab-monitor').click();
   await expect(page.getByTestId('monitor-out')).toContainText(/5[01]\d/, { timeout: 20_000 });
   await expect(page.getByTestId('monitor-input')).toHaveAttribute('placeholder', /Message \(Enter to send message to 'Arduino Uno' on 'COM\d+'\)/);
@@ -121,10 +135,48 @@ test('Serial Monitor and Plotter show what the sketch prints; the 3D board can b
 
   const stage = page.locator('.uno3d-stage');
   const before = await stage.getAttribute('style');
-  const box = (await page.getByTestId('uno-3d').boundingBox())!;
+  const box = (await page.getByTestId('bench-3d').boundingBox())!;
   await page.mouse.move(box.x + 40, box.y + box.height - 40);
   await page.mouse.down();
   await page.mouse.move(box.x + 200, box.y + box.height - 100, { steps: 8 });
   await page.mouse.up();
   expect(await stage.getAttribute('style')).not.toBe(before);
+});
+
+test('workbench: parts with real pictures, DHT22 in the circuit and in 3D, Start Simulation, Arabic keeps the IDE left-to-right', async ({ page }) => {
+  const errors = await openLab(page);
+  // simple canvas: no minimap, no pin squares until hover, the parts panel with pictures
+  await expect(page.getByTestId('minimap')).toHaveCount(0);
+  await expect(page.getByTestId('lab-parts').locator('.lab-tile')).not.toHaveCount(0);
+  await page.getByTestId('lab-search').fill('dht');
+  await expect(page.getByTestId('lab-part-dht22')).toBeVisible();
+  await expect(page.getByTestId('lab-part-led')).toHaveCount(0);
+  await page.getByTestId('lab-part-dht22').click();
+  await page.getByTestId('lab-search').fill('');
+  // drag an LED from the panel onto the canvas
+  await page.getByTestId('lab-part-led').dragTo(page.getByTestId('workspace'), { targetPosition: { x: 300, y: 200 } });
+  const types = await page.evaluate(() => (window as any).__rpi5sim.useApp.getState().doc.components.map((c: any) => c.type));
+  expect(types).toEqual(expect.arrayContaining(['arduino_uno', 'breadboard', 'dht22', 'led']));
+  const dht = await page.evaluate(() => (window as any).__rpi5sim.useApp.getState().doc.components.find((c: any) => c.type === 'dht22').id);
+
+  // 3D: the DHT22 stands on the desk next to the Uno
+  await page.getByTestId('lab-view-3d').click();
+  await expect(page.locator(`[data-part="${dht}"]`)).toBeVisible();
+  await expect(page.locator(`[data-part="${dht}"].upright`)).toHaveCount(1);
+  await page.getByTestId('lab-view-circuit').click();
+
+  // Start Simulation builds the sketch and runs it on the Uno
+  await page.getByTestId('lab-sim').click();
+  await expect(page.getByTestId('lab-sim')).toContainText('Stop Simulation', { timeout: 180_000 });
+  await page.getByTestId('lab-sim').click();
+  await expect(page.getByTestId('lab-sim')).toContainText('Start Simulation');
+
+  // Arabic UI: the workbench is translated but the IDE and the code stay left-to-right
+  await page.evaluate(() => (window as any).__rpi5sim.useApp.getState().setLang('ar'));
+  await page.getByTestId('lab-code').click();
+  await expect(page.getByTestId('lab-sim')).toContainText('بدء المحاكاة');
+  await expect(page.getByTestId('arduino-ide')).toHaveAttribute('dir', 'ltr');
+  expect(await page.locator('.ino-editor .cm-content').evaluate((e) => getComputedStyle(e).direction)).toBe('ltr');
+  await page.evaluate(() => (window as any).__rpi5sim.useApp.getState().setLang('en'));
+  expect(errors).toEqual([]);
 });

@@ -1,24 +1,22 @@
-// "Arduino IDE" tab: a simulated Arduino IDE 2.x window (menu bar, Verify / Upload / Debug,
-// board & port selector, Sketchbook / Boards Manager / Library Manager / Search side panels,
-// editor tabs, Output and Serial Monitor, Serial Plotter, notifications, status bar) on the left,
-// and the connected Arduino Uno — in 3D, or the circuit around it — on the right.
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+// "Arduino IDE" tab: a simple workbench in the style of online circuit simulators — a clean
+// canvas with the Arduino Uno, breadboard and parts drawn like the real ones, a parts panel,
+// Start Simulation, a 3D view of the whole circuit — plus a "Code" panel that is a simulated
+// Arduino IDE 2.x window (menu bar, Verify / Upload / Debug, board & port selector, Sketchbook /
+// Boards Manager / Library Manager / Search, editor tabs, Output, Serial Monitor and Plotter).
+import { useEffect, useRef, useState } from 'react';
 import { zipSync, strToU8 } from 'fflate';
 import { useApp } from '../../state/store';
 import { useIde } from '../../state/ide';
-import { connectNewUno, ideReset, ideRunning, ideSerialSend, ideUpload, ideVerify, portOf, saveNow, sim, stopController, unoBoards, unoConnected, useSimVersion } from '../../state/engine';
+import { connectNewUno, ideRunning, ideSerialSend, ideUpload, ideVerify, portOf, saveNow, unoBoards, unoConnected, useSimVersion } from '../../state/engine';
 import { UNO_NEW_SKETCH } from '../../engine/boards';
 import { LIBRARY_BY_NAME, UNO_LIBRARIES } from '../../runtime/arduino/uno/libraries';
 import { ArduinoEditor, type ArduinoEditorHandle } from './ArduinoEditor';
 import { MenuBar, SEP, type MenuItem } from './menus';
 import { BoardsManager, installLibrary, LibraryManager, SearchPanel, SketchbookPanel, useInstalled } from './panels';
 import { SerialMonitor, SerialPlotter } from './serial';
-import { UnoBoard3D } from './UnoBoard3D';
 import { examplesFor, type IdeExample } from './examples';
 import { sketchbook, type SavedSketch } from './sketchbook';
 import './ide.css';
-
-const Workspace = lazy(() => import('../Workspace').then((m) => ({ default: m.Workspace })));
 
 const HELP = {
   start: 'https://docs.arduino.cc/software/ide-v2/tutorials/getting-started-ide-v2/',
@@ -48,7 +46,8 @@ function sketchTabs(files: { name: string; content: string }[], id: string, main
   return own.sort((a, b) => (a.name === main ? -1 : b.name === main ? 1 : a.name.localeCompare(b.name)));
 }
 
-export default function ArduinoIde() {
+/** the simulated Arduino IDE 2.x window (the workbench's Code panel) */
+export function IdePanel({ onShowCircuit }: { onShowCircuit(): void }) {
   useSimVersion();
   const ide = useIde();
   const doc = useApp((s) => s.doc);
@@ -63,13 +62,10 @@ export default function ArduinoIde() {
   const activeFile = tabs.find((t) => t.name === active);
   const ed = useRef<ArduinoEditorHandle>(null);
   const [cursor, setCursor] = useState({ line: 1, col: 1 });
-  const [right, setRight] = useState<'board' | 'circuit'>('board');
-  const [split, setSplit] = useState(() => Number(localStorage.getItem('uno-ide.split')) || 0.58);
   const [bottomH, setBottomH] = useState(() => Number(localStorage.getItem('uno-ide.bottomH')) || 220);
   const connected = id ? unoConnected(id) : false;
   const port = id ? portOf(id) : '';
   const running = id ? ideRunning(id) : false;
-  const v = id ? sim.vis.get(id) : undefined;
 
   useEffect(() => {
     if (id && ide.board !== id) ide.setBoard(id);
@@ -140,7 +136,7 @@ export default function ArduinoIde() {
     };
     const wires = (ex.wires ?? []).map(([a, b, color], i) => ({ id: `w_${tag}_${i}`, from: ref(a), to: ref(b), color: color ?? '#2b7bd6' }));
     st.setDoc({ ...st.doc, components: [...st.doc.components, ...comps], wires: [...st.doc.wires, ...wires] }, { history: true });
-    setRight('circuit');
+    onShowCircuit();
     ide.notify({ kind: 'info', text: `Added ${comps.length} part(s) and ${wires.length} wire(s) to the circuit.` }, 4000);
   };
 
@@ -340,31 +336,14 @@ export default function ArduinoIde() {
     ],
   ];
 
-  // ------------------------------------------------------------------ board pane data
-  const wired = useMemo(() => {
-    const out: Record<string, string> = {};
-    if (!id) return out;
-    for (const w of doc.wires) {
-      if (w.from.comp === id) out[w.from.pin] = w.color;
-      if (w.to.comp === id) out[w.to.pin] = w.color;
-    }
-    return out;
-  }, [doc.wires, id]);
-
-  const startSplit = (e: React.PointerEvent, kind: 'v' | 'h') => {
+  const startSplit = (e: React.PointerEvent, _kind: 'h') => {
     e.preventDefault();
     const host = (e.currentTarget as HTMLElement).parentElement!;
     const r = host.getBoundingClientRect();
     const move = (ev: PointerEvent) => {
-      if (kind === 'v') {
-        const f = Math.max(0.3, Math.min(0.8, (ev.clientX - r.left) / r.width));
-        setSplit(f);
-        localStorage.setItem('uno-ide.split', String(f));
-      } else {
-        const h = Math.max(90, Math.min(r.height - 120, r.bottom - ev.clientY));
-        setBottomH(h);
-        localStorage.setItem('uno-ide.bottomH', String(h));
-      }
+      const h = Math.max(90, Math.min(r.height - 120, r.bottom - ev.clientY));
+      setBottomH(h);
+      localStorage.setItem('uno-ide.bottomH', String(h));
     };
     const up = () => (window.removeEventListener('pointermove', move), window.removeEventListener('pointerup', up));
     window.addEventListener('pointermove', move);
@@ -375,8 +354,8 @@ export default function ArduinoIde() {
   const errLine = ide.error && ide.error.file === active ? ide.error.line : null;
 
   return (
-    <div className="ide-root" data-testid="arduino-ide">
-      <div className="ide-window" style={{ width: `${split * 100}%` }}>
+    <div className="ide-root" dir="ltr" data-testid="arduino-ide">
+      <div className="ide-window">
         <MenuBar menus={menus} />
         {/* toolbar */}
         <div className="ide-toolbar">
@@ -565,53 +544,6 @@ export default function ArduinoIde() {
         {ide.plotterOpen && <SerialPlotter connected={connected && running} port={port} onSend={(t) => id && ideSerialSend(id, t)} onClose={() => ide.set('plotterOpen', false)} />}
         <Dialogs id={id} port={port} connected={connected} onNewTab={addTab} onRename={renameTab} />
       </div>
-      <div className="ide-vsplit" onPointerDown={(e) => startSplit(e, 'v')} />
-      {/* the connected board */}
-      <div className="ide-hw" data-testid="ide-hardware">
-        <div className="ide-hw-bar">
-          <button className={right === 'board' ? 'on' : ''} onClick={() => setRight('board')} data-testid="hw-board">
-            Board 3D
-          </button>
-          <button className={right === 'circuit' ? 'on' : ''} onClick={() => setRight('circuit')} data-testid="hw-circuit">
-            Circuit
-          </button>
-          <span className="grow" />
-          {id && (
-            <>
-              <span className={`ide-hw-state ${running ? 'run' : ''}`}>{!connected ? 'USB not connected' : running ? `Running · ${port}` : `Idle · ${port}`}</span>
-              <button className="ide-btn small" onClick={() => void ideReset(id)} disabled={!connected} title="Press the RESET button of the board">
-                RESET
-              </button>
-              {running && (
-                <button className="ide-btn small" onClick={() => void stopController(id)} title="Unplug and replug: stops the sketch until the next upload or reset">
-                  STOP
-                </button>
-              )}
-            </>
-          )}
-        </div>
-        {right === 'board' ? (
-          id ? (
-            <div className="ide-hw-view">
-              <UnoBoard3D v={v} usb={connected} wired={wired} onReset={() => void ideReset(id)} />
-              <div className="ide-hw-hint">Drag to rotate · wheel to zoom · double-click to reset the view · click the red RESET button</div>
-              <PinStrip id={id} />
-            </div>
-          ) : (
-            <div className="ide-welcome">
-              <button className="ide-btn primary" onClick={() => connectNewUno()}>
-                CONNECT AN ARDUINO UNO
-              </button>
-            </div>
-          )
-        ) : (
-          <div className="ide-hw-circuit">
-            <Suspense fallback={<div className="loading">Loading…</div>}>
-              <Workspace />
-            </Suspense>
-          </div>
-        )}
-      </div>
     </div>
   );
 }
@@ -630,32 +562,6 @@ function OutputPane({ text }: { text: string }) {
         </span>
       ))}
     </pre>
-  );
-}
-
-/** live levels of the digital and analog pins, like a logic probe on each header pin */
-function PinStrip({ id }: { id: string }) {
-  const io = sim.controllers.get(id);
-  const v = sim.vis.get(id);
-  if (!io || !v?.on) return null;
-  const cell = (num: number, label: string) => {
-    const g = io.pin(num);
-    const volts = v.gpio?.[num]?.v as number | undefined;
-    const mode = g?.mode ?? 'input';
-    const hi = volts !== undefined ? volts > 2.5 : g?.value === 1;
-    const pwm = mode === 'pwm';
-    return (
-      <div key={num} className={`ide-pin ${pwm ? 'pwm' : hi && (mode === 'output' || volts !== undefined) ? 'hi' : ''}`} title={`${label}: ${mode}${volts !== undefined ? `, ${volts.toFixed(2)} V` : ''}${pwm ? `, PWM ${(g!.pwmDuty * 100).toFixed(0)} % @ ${g!.pwmFreq.toFixed(0)} Hz` : ''}`}>
-        <b>{label}</b>
-        <span>{mode === 'output' ? 'OUT' : mode === 'pwm' ? '~' : mode === 'alt' ? 'SER' : g?.pull === 'up' ? 'PU' : 'IN'}</span>
-      </div>
-    );
-  };
-  return (
-    <div className="ide-pins" data-testid="pin-strip">
-      {Array.from({ length: 14 }, (_, i) => cell(i, `D${i}`))}
-      {Array.from({ length: 6 }, (_, i) => cell(14 + i, `A${i}`))}
-    </div>
   );
 }
 

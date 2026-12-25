@@ -948,3 +948,413 @@
 [data-reset] {
   cursor: pointer;
 }
+
+/* ======================================================================= Arduino workbench */
+.lab-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: #fff;
+  color: #2a3438;
+  font-family: 'Open Sans', 'Segoe UI', Roboto, Arial, sans-serif;
+  font-size: 13px;
+}
+.lab-root .grow {
+  flex: 1;
+}
+.lab-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 50px;
+  padding: 0 14px;
+  border-bottom: 1px solid #dde3e6;
+  background: #fff;
+  flex: none;
+}
+.lab-logo {
+  display: grid;
+}
+.lab-name {
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 4px 6px;
+  font: 600 15px inherit;
+  font-family: inherit;
+  color: #1b2529;
+  min-width: 120px;
+  max-width: 260px;
+  background: transparent;
+}
+.lab-name:hover,
+.lab-name:focus {
+  border-color: #c9d3d6;
+  outline: none;
+}
+.lab-link {
+  border: none;
+  background: none;
+  color: #00797e;
+  font: 600 12.5px inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.lab-link:hover {
+  text-decoration: underline;
+}
+.lab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 16px;
+  border: 1px solid #c9d3d6;
+  border-radius: 4px;
+  background: #fff;
+  color: #2a3438;
+  font: 600 13px inherit;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lab-btn:hover:not(:disabled) {
+  border-color: #00979d;
+}
+.lab-btn.on {
+  background: #e3f3f3;
+  border-color: #00979d;
+  color: #00686c;
+}
+.lab-btn.lab-sim {
+  background: #00979d;
+  border-color: #00979d;
+  color: #fff;
+  min-width: 170px;
+  justify-content: center;
+}
+.lab-btn.lab-sim:hover:not(:disabled) {
+  background: #00b0b7;
+}
+.lab-btn.lab-sim.stop {
+  background: #d64545;
+  border-color: #d64545;
+}
+.lab-btn:disabled {
+  opacity: 0.75;
+  cursor: progress;
+}
+.lab-seg {
+  display: inline-flex;
+  border: 1px solid #c9d3d6;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.lab-seg button {
+  height: 32px;
+  padding: 0 14px;
+  border: none;
+  background: #fff;
+  color: #4e5b61;
+  font: 600 12.5px inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.lab-seg button + button {
+  border-left: 1px solid #c9d3d6;
+}
+.lab-seg button.on {
+  background: #2a3438;
+  color: #fff;
+}
+.lab-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.lab-stage {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  background: #f6f8f9;
+}
+.lab-stage > .workspace,
+.lab-stage > .bench3d {
+  flex: 1;
+}
+.lab-split {
+  width: 5px;
+  flex: none;
+  cursor: col-resize;
+  background: #e1e7e9;
+}
+.lab-code {
+  display: flex;
+  min-width: 380px;
+  flex: none;
+}
+.lab-code .ide-root {
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+}
+.lab-code .ide-window {
+  flex: 1;
+  min-width: 0;
+  border-right: none;
+}
+.lab-running {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  padding: 4px 12px;
+  border-radius: 12px;
+  background: #1d8a3a;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+.lab-welcome {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(246, 248, 249, 0.82);
+  z-index: 8;
+}
+.lab-welcome-card {
+  max-width: 440px;
+  padding: 22px 26px;
+  background: #fff;
+  border: 1px solid #dde3e6;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+  line-height: 1.55;
+}
+.lab-welcome-card h3 {
+  margin: 0 0 6px;
+  color: #1b2529;
+}
+.lab-welcome-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+/* parts panel */
+.lab-parts {
+  width: 300px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid #dde3e6;
+  background: #fff;
+  min-height: 0;
+}
+.lab-parts-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 12px 8px;
+}
+.lab-parts-head b {
+  font-size: 14px;
+  color: #1b2529;
+}
+.lab-search {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #c9d3d6;
+  border-radius: 4px;
+  font: inherit;
+}
+.lab-search:focus {
+  outline: none;
+  border-color: #00979d;
+}
+.lab-parts-list {
+  flex: 1;
+  overflow: auto;
+  padding: 0 10px 10px;
+}
+.lab-parts-list h4 {
+  margin: 12px 2px 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: #6d7b80;
+}
+.lab-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.lab-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 4px 7px;
+  border: 1px solid #e6ebed;
+  border-radius: 6px;
+  background: #fbfcfc;
+  cursor: grab;
+  font: 11.5px inherit;
+  font-family: inherit;
+  color: #2a3438;
+  text-align: center;
+  line-height: 1.2;
+}
+.lab-tile:hover {
+  border-color: #00979d;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+.lab-thumb {
+  width: 100%;
+  height: 58px;
+  pointer-events: none;
+}
+.lab-thumb .pt-value {
+  display: none;
+}
+.lab-parts-foot {
+  padding: 10px 12px;
+  border-top: 1px solid #eef2f3;
+  font-size: 11.5px;
+  color: #6d7b80;
+  line-height: 1.45;
+}
+
+/* the canvas in workbench mode: light, no pin squares or names until you hover */
+.ws-lab {
+  --ws-bg: #f6f8f9;
+  --grid: #d3dbde;
+  background: #f6f8f9;
+}
+.ws-lab .pin {
+  fill: transparent;
+  stroke: transparent;
+}
+.ws-lab .comp:hover .pin,
+.ws-lab .ws-svg.wiring .pin {
+  fill: rgba(255, 255, 255, 0.55);
+  stroke: #00979d;
+  stroke-width: 0.8;
+}
+.ws-lab .pin:hover,
+.ws-lab .pin.hl {
+  fill: #00c2c9 !important;
+  stroke: #00686c !important;
+  stroke-width: 1.4 !important;
+}
+.ws-lab .comp-label,
+.ws-lab .ws-status {
+  display: none;
+}
+.ws-lab .comp:hover .comp-hit {
+  stroke: rgba(0, 151, 157, 0.45);
+}
+.ws-lab .comp-hit.sel {
+  stroke: #00979d !important;
+}
+.lab-tools {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #dfe5e7;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+.lab-tools .grow {
+  flex: 1;
+}
+.lab-tools button:not(.swatch) {
+  width: 32px;
+  height: 30px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #2a3438;
+  font-size: 16px;
+  cursor: pointer;
+}
+.lab-tools button:not(.swatch):hover:not(:disabled) {
+  background: #eef3f4;
+}
+.lab-tools button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.lab-tools .sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: #dfe5e7;
+}
+.lab-tools-label {
+  font-size: 12px;
+  color: #6d7b80;
+  margin-right: 2px;
+}
+.lab-tools .swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+.lab-tools .swatch.on {
+  box-shadow: 0 0 0 2px #00979d;
+}
+
+/* 3D bench */
+.bench3d {
+  background: radial-gradient(ellipse at 50% 30%, #fbfaf7 0%, #e7e3da 65%, #d2ccbf 100%);
+}
+.bench-world {
+  position: relative;
+  transform-style: preserve-3d;
+}
+.bench-world > div {
+  transform-style: preserve-3d;
+}
+.bench-mat {
+  background-color: #2f6b53;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.13) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.13) 1px, transparent 1px);
+  background-size: 50px 50px;
+  border-radius: 16px;
+  box-shadow: 0 30px 60px rgba(0, 0, 0, 0.25);
+}
+.bench-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #7d786c;
+  pointer-events: none;
+}
+.lab-root .lab-search {
+  background: #fff;
+  color: #2a3438;
+}
+.bench-part .pt-value,
+.bench-part .comp-label {
+  display: none;
+}

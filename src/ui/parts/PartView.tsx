@@ -9,6 +9,7 @@ import type { PartManifest } from '../../engine/parts';
 import { NextionScreen } from '../nextion/NextionScreen';
 import { extraBody } from './ExtraParts';
 import { UnoBoard2D } from './UnoBoard2D';
+import { realBody } from './RealParts';
 
 export interface PartProps {
   comp: ComponentInstance;
@@ -384,6 +385,8 @@ function WbMr6c({ v }: { v: Record<string, any> | undefined }) {
 
 function body(p: PartProps) {
   const { comp, props, v, dev } = p;
+  const real = realBody(p, DRAW_ALIAS[p.comp.type] ?? p.comp.type);
+  if (real) return real;
   switch (DRAW_ALIAS[p.comp.type] ?? p.comp.type) {
     case 'rpi5':
       return <Pi5 />;
