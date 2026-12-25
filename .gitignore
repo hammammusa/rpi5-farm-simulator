@@ -10,3 +10,4 @@ public/micropython
 public/clang
 layout-shots
 study-pdfs
+*.tsbuildinfo
