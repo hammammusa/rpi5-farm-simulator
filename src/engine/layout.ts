@@ -14,7 +14,7 @@ import type { ComponentInstance, ProjectDoc, Wire, Zone } from './types';
 export type Role = 'controller' | 'power' | 'input' | 'interface' | 'display' | 'output' | 'passive' | 'board' | 'model';
 
 /** programmable boards: each one is the root of its own section of the diagram */
-export const CONTROLLER_TYPES = new Set(['rpi5', 'esp32_devkitc', 'wb74']);
+export const CONTROLLER_TYPES = new Set(['rpi5', 'esp32_devkitc', 'wb74', 'arduino_uno']);
 const INTERFACE_TYPES = new Set(['wb_mr6c', 'relay_module', 'ssr', 'l298n', 'tb6612', 'npn', 'pnp', 'mosfet', 'pc817', 'hc08', 'hc32', 'hc86', 'hc04', 'level_shifter', 'max485', 'usb_serial']);
 const DISPLAY_TYPES = new Set(['seven_segment', 'tm1637', 'ws2812_strip']);
 const PASSIVE_TYPES = new Set(['resistor', 'capacitor', 'diode', 'terminal_block']);
@@ -848,7 +848,7 @@ export function setMcuRoute(k: RouteCosts) {
   MCU_ROUTE = k;
 }
 export function routeCostsFor(doc: ProjectDoc): RouteCosts {
-  return doc.components.some((c) => c.type === 'esp32_devkitc' || c.type === 'wb74') ? MCU_ROUTE : PI_ROUTE;
+  return doc.components.some((c) => c.type === 'esp32_devkitc' || c.type === 'wb74' || c.type === 'arduino_uno') ? MCU_ROUTE : PI_ROUTE;
 }
 
 // ------------------------------------------------------------------ quality metrics (used by tests and the UI)
@@ -971,8 +971,8 @@ export function netSignature(doc: ProjectDoc): string[] {
 // their pins are, each part aligned with the pins it connects to (so most wires run straight).
 // Supplies go under the loads they feed. Only geometry changes; every wire keeps its pins.
 
-const SECTION_ORDER: Record<string, number> = { esp32_devkitc: 0, rpi5: 1, wb74: 2 };
-const SECTION_LABEL: Record<string, string> = { esp32_devkitc: 'ESP32 section', rpi5: 'Raspberry Pi section', wb74: 'Wiren Board 7 section' };
+const SECTION_ORDER: Record<string, number> = { arduino_uno: 0, esp32_devkitc: 0, rpi5: 1, wb74: 2 };
+const SECTION_LABEL: Record<string, string> = { arduino_uno: 'Arduino Uno section', esp32_devkitc: 'ESP32 section', rpi5: 'Raspberry Pi section', wb74: 'Wiren Board 7 section' };
 const TOP = 80;
 const NODE_GAP = 34; // vertical space between two parts of a column (their labels sit above)
 const SECTION_GAP = 150;

@@ -11,7 +11,7 @@ import type { ComponentInstance, PinRef, ProjectDoc, Rotation, ViewSettings, Wir
 import type { NextionProject } from '../engine/devices/nextion';
 import type { FarmConfig } from '../engine/farm';
 
-export type Tab = 'circuit' | 'python' | 'nextion' | 'farm' | 'web' | 'tests' | 'learn' | 'competition' | 'projects';
+export type Tab = 'circuit' | 'python' | 'arduino' | 'nextion' | 'farm' | 'web' | 'tests' | 'learn' | 'competition' | 'projects';
 export type DockTab = 'terminal' | 'problems' | 'gpio' | 'uart' | 'logs' | 'code' | 'bus' | 'sensors' | 'events' | 'mqtt';
 
 export interface TermLine {
@@ -255,8 +255,8 @@ export const useApp = create<AppState>((set, get) => ({
   },
   addComponent(type, x, y, props = {}) {
     const m = getPart(type);
-    const id = uid(type.slice(0, 3));
-    const c: ComponentInstance = { id, type, x, y, rotation: 0, props: { ...props } };
+    const id = type === 'arduino_uno' ? sketchName(get().doc.components.map((k) => k.id)) : uid(type.slice(0, 3));
+    const c: ComponentInstance = { id, type, x, y, rotation: 0, props: { ...props }, ...(type === 'arduino_uno' ? { label: 'Arduino Uno' } : {}) };
     if (type === 'rpi5' && get().doc.components.some((k) => k.type === 'rpi5')) get().showToast('Only one Raspberry Pi 5 runs your program; the extra board is ignored.');
     get().edit((d) => ensureControllers({ ...d, components: [...d.components, c] }));
     set({ selection: [id], selectedWire: null });
@@ -630,4 +630,11 @@ export const useApp = create<AppState>((set, get) => ({
 
 export function propsOfComp(c: ComponentInstance) {
   return withDefaults(getPart(c.type), c.props);
+}
+
+/** sketch name the Arduino IDE gives a new sketch: sketch_<mon><day><a…z> (also the Uno's folder) */
+export function sketchName(taken: string[], d = new Date()): string {
+  const base = `sketch_${d.toLocaleString('en-US', { month: 'short' }).toLowerCase()}${d.getDate()}`;
+  for (let i = 0; i < 26; i++) if (!taken.includes(base + String.fromCharCode(97 + i))) return base + String.fromCharCode(97 + i);
+  return base + Date.now().toString(36);
 }

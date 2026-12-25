@@ -10,6 +10,7 @@ import { Dock } from './Dock';
 import { CodePane } from './CodePane';
 
 const NextionTab = lazy(() => import('./nextion/NextionTab'));
+const ArduinoIde = lazy(() => import('./ide/ArduinoIde'));
 const FarmTab = lazy(() => import('./farm/FarmTab'));
 const WebTab = lazy(() => import('./web/WebTab'));
 const ExportDialog = lazy(() => import('./ExportDialog'));
@@ -162,6 +163,7 @@ export function App() {
         {tab === 'circuit' && <CircuitTab />}
         {tab === 'python' && <PythonTab />}
         <Suspense fallback={<div className="loading">{t('Loading…')}</div>}>
+          {tab === 'arduino' && <ArduinoIde />}
           {tab === 'nextion' && <NextionTab />}
           {tab === 'farm' && <FarmTab />}
           {tab === 'web' && <WebTab />}

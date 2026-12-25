@@ -9,8 +9,13 @@ import { useApp } from './store';
 import { lastProjectId, loadProject as idbLoad, migrate, saveProject } from './persist';
 import { newProject } from '../engine/project';
 import { attachSim } from '../catalog/examples';
+import { getPart, hasPart } from '../engine/parts';
 import { arrangeCircuit, layoutQuality, netSignature } from '../engine/layout';
 import { translate } from '../i18n';
+import { garbleText, useIde } from './ide';
+import { compileSketch, type BrowserCompileResult } from '../runtime/arduino/compiler';
+import { installedLibraries } from '../runtime/arduino/uno/installed';
+import { uploadLog, uploadSyncError } from '../runtime/arduino/uno/toolchain';
 import { pyErrorText } from '../i18n';
 
 export const sim = new Simulator(useApp.getState().doc);
@@ -120,7 +125,16 @@ function mcuRuntime(id: string): McuRuntime {
       sim,
       id,
       {
-        stdout: (t) => useApp.getState().termWrite('out', t, id),
+        stdout: (t) => {
+          useApp.getState().termWrite('out', t, id);
+          if (useIde.getState().board === id) {
+            const ide = useIde.getState();
+            ide.appendMonitor(ide.boardBaud && ide.monitorBaud !== ide.boardBaud ? garbleText(t) : t);
+          }
+        },
+        baud: (b) => {
+          if (useIde.getState().board === id) useIde.getState().set('boardBaud', b);
+        },
         stderr: (t) => useApp.getState().termWrite('err', t, id),
         state: (s, d) => useApp.getState().setMcu(id, { state: s, detail: d ?? useApp.getState().mcu[id]?.detail ?? '' }),
         done: (r) => onMcuDone(id, r),
@@ -134,6 +148,11 @@ function mcuRuntime(id: string): McuRuntime {
 
 function onMcuDone(id: string, r: McuRunResult) {
   const st = useApp.getState();
+  if (r.error?.type === 'CompileError' && isUno(id)) {
+    // the Arduino IDE shows build errors in its Output panel
+    st.termWrite('err', r.error.traceback ?? r.error.message, id);
+    return;
+  }
   const T = (s: string, p?: any) => translate(st.lang, s, p);
   if (r.status === 'ok') st.termWrite('sys', `\n${T('Program finished.')}\n`, id);
   else if (r.status === 'stopped') st.termWrite('sys', `\n${T('Program stopped.')}\n`, id);
@@ -428,3 +447,142 @@ export async function restoreLast(): Promise<boolean> {
 
 // expose for automated tests and debugging
 (globalThis as any).__rpi5sim = { sim, useApp, runProgram, stopProgram, getRuntime, runController, stopController, getMcuRuntime, getWbEngine, saveNow, newProject, migrate, arrangeCircuit, layoutQuality, netSignature };
+
+// ------------------------------------------------------------ Arduino IDE (Arduino Uno)
+export function isUno(id: string) {
+  return useApp.getState().doc.components.some((c) => c.id === id && c.type === 'arduino_uno');
+}
+
+/** Unos placed in the project, in the order the IDE lists their ports (COM3, COM4 …) */
+export function unoBoards() {
+  return useApp.getState().doc.components.filter((c) => c.type === 'arduino_uno');
+}
+
+export function portOf(id: string) {
+  const i = unoBoards().findIndex((c) => c.id === id);
+  return i < 0 ? '' : `COM${3 + i}`;
+}
+
+/** the board is plugged into the PC: USB power selected, board present and not failed */
+export function unoConnected(id: string) {
+  const c = useApp.getState().doc.components.find((k) => k.id === id);
+  return !!c && (c.props?.power ?? 'usb') === 'usb' && (c.props?.fault ?? 'none') !== 'power_fail';
+}
+
+/** add an Arduino Uno to the workspace (right of the existing parts) and connect the IDE to it */
+export function connectNewUno(): string {
+  const st = useApp.getState();
+  // right of everything already on the canvas, so it never lands on another board
+  const right = st.doc.components.map((c) => c.x + (hasPart(c.type) ? (c.rotation === 90 || c.rotation === 270 ? getPart(c.type).h : getPart(c.type).w) : 120));
+  const top = st.doc.components.length ? Math.min(...st.doc.components.map((c) => c.y)) : 200;
+  const x = right.length ? Math.max(...right) + 80 : 200;
+  const id = st.addComponent('arduino_uno', Math.round(x / 10) * 10, Math.round(top / 10) * 10);
+  useIde.getState().setBoard(id);
+  return id;
+}
+
+function sketchFiles(id: string) {
+  const doc = useApp.getState().doc;
+  const prog = doc.controllers?.[id];
+  return { files: doc.files, main: prog?.main ?? `${id}/${id}.ino` };
+}
+
+let buildSeq = 0;
+
+/** Verify (✓): build the sketch like arduino-cli and show the result in the Output panel */
+export async function ideVerify(id: string, forUpload = false): Promise<BrowserCompileResult | null> {
+  const ide = useIde.getState();
+  if (ide.busy) return null;
+  const seq = ++buildSeq;
+  const { files, main } = sketchFiles(id);
+  ide.setBusy(forUpload ? 'upload' : 'verify', 'Compiling sketch...');
+  ide.setError(null);
+  ide.setOutput('');
+  ide.setBottom('output', true);
+  const prog = ide.notify({ kind: 'progress', text: 'Compiling sketch...' });
+  const r = await compileSketch(import.meta.env.BASE_URL, files, main, id, (t) => useIde.getState().set('progress', t), { installed: installedLibraries.get(), verbose: useIde.getState().prefs.verboseCompile });
+  useIde.getState().dismiss(prog);
+  if (seq !== buildSeq) return null;
+  const st = useIde.getState();
+  st.appendOutput(r.log);
+  if (!r.ok) {
+    st.setBusy(null);
+    if (r.error?.file && r.error?.line) st.setError({ file: r.error.file, line: r.error.line, col: r.error.col ?? 1 });
+    st.notify({ kind: 'error', text: `Compilation error: ${r.error?.message ?? 'exit status 1'}` }, 8000);
+    return r;
+  }
+  st.set('sizes', r.sizes ?? null);
+  if (!forUpload) {
+    st.setBusy(null);
+    st.notify({ kind: 'info', text: 'Done compiling.' }, 4000);
+  }
+  return r;
+}
+
+/** Upload (→): build, then "flash" the virtual board through its bootloader and start the sketch */
+export async function ideUpload(id: string) {
+  if (useIde.getState().busy) return;
+  const port = portOf(id);
+  if (!unoConnected(id)) {
+    const r = await ideVerify(id, true);
+    if (!r?.ok) return;
+    const st = useIde.getState();
+    st.setBusy(null);
+    st.appendOutput('Failed uploading: no upload port provided\n');
+    st.notify({ kind: 'error', text: 'Failed uploading: no upload port provided' }, 8000);
+    return;
+  }
+  const r = await ideVerify(id, true);
+  if (!r?.ok || !r.wasm) return;
+  const st = useIde.getState();
+  st.set('progress', 'Uploading...');
+  const prog = st.notify({ kind: 'progress', text: 'Uploading...' });
+  const rt = mcuRuntime(id);
+  if (rt.busy) await rt.stop();
+  // the board resets into the bootloader (Optiboot) for the upload: the program stops meanwhile
+  await new Promise((res) => setTimeout(res, 350 + Math.min(1800, (r.sizes?.flash ?? 1000) / 12)));
+  useIde.getState().dismiss(prog);
+  // the bootloader listens on D0: something wired to it that drives the line breaks the sync
+  if (d0Driven(id)) {
+    st.appendOutput(uploadSyncError(port));
+    st.setBusy(null);
+    st.notify({ kind: 'error', text: 'Failed uploading: uploading error: exit status 1' }, 8000);
+    return;
+  }
+  if (useIde.getState().prefs.verboseUpload) st.appendOutput('\n' + uploadLog(port, r.sizes?.flash ?? 0));
+  st.setBusy(null);
+  st.notify({ kind: 'info', text: 'Done uploading.' }, 4000);
+  const app = useApp.getState();
+  app.termWrite('sys', `--- Arduino Uno on ${port} · sketch uploaded (${r.sizes?.flash ?? '?'} bytes) ---\n`, id);
+  sim.pyEvent('run', `${id}: upload ${sketchFiles(id).main}`);
+  useIde.getState().set('boardBaud', 0);
+  await rt.run('arduino', useApp.getState().doc.files, sketchFiles(id).main, { wasm: r.wasm });
+}
+
+function d0Driven(id: string) {
+  const netId = sim.net.boardNet.get(id)?.get(0);
+  if (netId === undefined) return false;
+  return [...sim.net.nets[netId].comps].some((c) => c !== id && c !== undefined && !['resistor', 'led', 'button', 'breadboard'].includes(useApp.getState().doc.components.find((k) => k.id === c)?.type ?? ''));
+}
+
+/** RESET button: the sketch in flash starts again from the beginning (the Serial Monitor stays open) */
+export async function ideReset(id: string) {
+  const rt = mcuRuntime(id);
+  const wasm = rt.flashed;
+  if (rt.busy) await rt.stop();
+  if (!wasm || !unoConnected(id)) return;
+  useIde.getState().set('boardBaud', 0);
+  await new Promise((res) => setTimeout(res, 120));
+  await rt.run('arduino', useApp.getState().doc.files, sketchFiles(id).main, { wasm });
+}
+
+/** Serial Monitor → board */
+export function ideSerialSend(id: string, text: string) {
+  const rt = mcuRuntimes.get(id);
+  if (!rt) return;
+  rt.serialSend([...new TextEncoder().encode(text)], useIde.getState().monitorBaud);
+}
+
+export function ideRunning(id: string) {
+  return mcuRuntimes.get(id)?.state === 'running';
+}

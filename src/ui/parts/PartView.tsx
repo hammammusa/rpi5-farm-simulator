@@ -8,6 +8,7 @@ import type { ComponentInstance } from '../../engine/types';
 import type { PartManifest } from '../../engine/parts';
 import { NextionScreen } from '../nextion/NextionScreen';
 import { extraBody } from './ExtraParts';
+import { UnoBoard2D } from './UnoBoard2D';
 
 export interface PartProps {
   comp: ComponentInstance;
@@ -388,6 +389,8 @@ function body(p: PartProps) {
       return <Pi5 />;
     case 'esp32_devkitc':
       return <Esp32 v={v} />;
+    case 'arduino_uno':
+      return <UnoBoard2D v={v} />;
     case 'wb74':
       return <Wb74 v={v} />;
     case 'wb_mr6c':

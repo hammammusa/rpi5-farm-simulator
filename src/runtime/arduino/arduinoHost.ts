@@ -15,6 +15,7 @@ import NEOPIXEL_H from './core/Adafruit_NeoPixel.h?raw';
 import WIFI_H from './core/WiFi.h?raw';
 import PUBSUB_H from './core/PubSubClient.h?raw';
 import CORE_CPP from './core/core.cpp?raw';
+import LIBC_INC from './core/libc.inc?raw';
 import { StopSignal, type McuHostIO, type McuRunResult } from '../mcu/mpHost';
 import type { PyErrorInfo } from '../protocol';
 
@@ -32,6 +33,7 @@ export const ARDUINO_CORE: Record<string, string> = {
   'WiFi.h': WIFI_H,
   'PubSubClient.h': PUBSUB_H,
   'core.cpp': CORE_CPP,
+  'libc.inc': LIBC_INC,
 };
 
 /** headers a sketch may include (everything else fails with "file not found", as on a real toolchain without that library) */
@@ -41,7 +43,7 @@ export type RunClang = (args: string[], files: Record<string, any>, opts?: { std
 
 // ------------------------------------------------------------------ .ino → C++
 /** blank out comments, string and character literals (keeps line breaks and offsets) */
-function maskCode(src: string): string {
+export function maskCode(src: string): string {
   const out = src.split('');
   let i = 0;
   const blank = (a: number, b: number) => {
@@ -307,7 +309,7 @@ function owId(rom: number[]) {
 }
 
 /** run a compiled sketch: setup() once, then loop() forever (until Stop or reset) */
-export async function runArduino(wasm: Uint8Array, io: McuHostIO): Promise<McuRunResult> {
+export async function runArduino(wasm: Uint8Array, io: McuHostIO, board: 'esp32' | 'uno' = 'esp32'): Promise<McuRunResult> {
   let ex: any = null;
   const mem = () => new Uint8Array(ex.memory.buffer);
   const view = () => new DataView(ex.memory.buffer);
@@ -482,6 +484,7 @@ export async function runArduino(wasm: Uint8Array, io: McuHostIO): Promise<McuRu
     mqtt_state: () => call('mqtt.state', {}),
   };
   Object.assign(hal, net);
+  if (board === 'uno') Object.assign(hal, unoHal(io, call, mem, serviceEvents));
   const mod = await WebAssembly.compile(wasm as BufferSource);
   const env: Record<string, any> = {};
   for (const i of WebAssembly.Module.imports(mod)) {
@@ -500,11 +503,98 @@ export async function runArduino(wasm: Uint8Array, io: McuHostIO): Promise<McuRu
   } catch (e: any) {
     if (e instanceof StopSignal) return { status: 'stopped' };
     if (e instanceof ResetSignal) return { status: 'reset' };
-    if (e instanceof SketchError) return { status: 'error', error: { type: e.pyType, message: e.message, traceback: `${e.pyType}: ${e.message}\n(Arduino sketch stopped by the simulator; on a real ESP32 the call would fail or log an error)\n` } };
+    if (e instanceof SketchError) return { status: 'error', error: { type: e.pyType, message: e.message, traceback: `${e.pyType}: ${e.message}\n(Arduino sketch stopped by the simulator; on a real ${board === 'uno' ? 'Arduino Uno' : 'ESP32'} the call would fail or log an error)\n` } };
+    if (e instanceof WebAssembly.RuntimeError && board === 'uno') {
+      const what = /unreachable/.test(e.message) ? 'abort() or a pure virtual call' : /divide by zero|integer overflow/.test(e.message) ? 'integer division by zero' : /out of bounds|memory access/.test(e.message) ? 'a memory access outside RAM (array index, pointer or stack overflow)' : e.message;
+      return { status: 'error', error: { type: 'SketchCrash', message: `the sketch stopped: ${what}`, traceback: `The program crashed with ${what}.\nA real ATmega328P has no crash report: it would read or write garbage, hang or reset.\n${String(e.stack ?? e.message)}` } };
+    }
     if (e instanceof WebAssembly.RuntimeError) {
       const msg = /unreachable/.test(e.message) ? 'abort() / pure virtual call' : e.message;
       return { status: 'error', error: { type: 'Guru Meditation Error', message: `${msg} (the program crashed: out-of-bounds memory, null pointer, stack overflow or division by zero)`, traceback: String(e.stack ?? e.message) } };
     }
     throw e;
   }
+}
+
+// ------------------------------------------------------------------ Arduino Uno (ATmega328P) HAL
+/**
+ * Hardware calls of the simulator's Arduino AVR core. Pin numbers are Arduino numbers (D0–D13,
+ * A0–A5 = 14–19). The core keeps the AVR semantics (PORT bit as pull-up, analogWrite rules …)
+ * and only tells the simulator the resulting electrical state of a pin.
+ */
+function unoHal(io: McuHostIO, call: (m: string, a: any) => any, mem: () => Uint8Array, serviceEvents: () => void): Record<string, (...a: number[]) => any> {
+  const dec = new TextDecoder();
+  const eeprom = io.eeprom ?? new Uint8Array(1024).fill(0xff);
+  let serialWired = false;
+  return {
+    pin_mode: (pin, code) => {
+      // 0 input, 2 input + pull-up (PORT bit set), 1 output LOW, 3 output HIGH
+      const out = (code & 1) === 1;
+      call('pin.setup', { pin, mode: out ? 'output' : 'input', pull: !out && code & 2 ? 'up' : 'none', owner: `pinMode(${pin})`, value: out ? (code >> 1) & 1 : 0 });
+    },
+    analog_uv: (pin) => {
+      const r = call('pin.volts', { pin }) as number | null;
+      return r === null ? -1 : Math.round(Math.max(0, r) * 1e6);
+    },
+    aref_uv: () => {
+      const r = call('pin.volts', { pin: 30 }) as number | null;
+      return r === null ? -1 : Math.round(Math.max(0, r) * 1e6);
+    },
+    serial_begin: (port, baud, rx, tx) => {
+      if (port === 0) {
+        const r = call('uart.open', { n: 0, rx: 0, tx: 1, baud });
+        serialWired = !!(r && r.wired);
+        io.post('console.baud', { baud });
+        return;
+      }
+      call('uart.open', { n: port, rx, tx, baud });
+    },
+    serial_end: (port) => call('uart.close', { n: port }),
+    serial_write: (port, p, n) => {
+      const bytes = mem().slice(p, p + n);
+      if (port === 0) {
+        io.stdout(dec.decode(bytes));
+        if (serialWired) io.post('uart.write', { n: 0, d: [...bytes] });
+      } else call('uart.write', { n: port, d: [...bytes] });
+    },
+    serial_available: (port) => (port === 0 ? call('console.any', {}) : call('uart.any', { n: port })),
+    serial_read: (port) => {
+      if (port === 0) return call('console.read', {});
+      const r = call('uart.read', { n: port, max: 1 });
+      return r.d.length ? r.d[0] : -1;
+    },
+    eeprom_read: (a) => (a >= 0 && a < 1024 ? eeprom[a] : 0xff),
+    eeprom_write: (a, v) => {
+      if (a < 0 || a >= 1024) return;
+      eeprom[a] = v & 0xff;
+      io.post('eeprom.write', { a, v: v & 0xff });
+      io.wait(3.3); // an EEPROM byte write takes 3.3 ms on the ATmega328P
+    },
+    spi_xfer: (tx, rx, len) => {
+      const out = call('spi.xfer', { d: [...mem().slice(tx, tx + len)] }) as number[];
+      mem().set(out.slice(0, len), rx);
+      return len;
+    },
+    pulse_in: (pin, state, timeoutUs) => {
+      const t0 = io.epoch();
+      const timeout = Math.max(0, timeoutUs) / 1e6;
+      const r = call('pin.pulse', { pin, state, timeout }) as { from: number; until: number } | null;
+      if (r) {
+        io.wait(Math.max(0, (r.until - t0) * 1000));
+        return (r.until - r.from) * 1e6;
+      }
+      // no pulse source the simulator knows in advance: sample the pin
+      let level = call('pin.read', { pin });
+      let start = -1;
+      for (;;) {
+        const t = io.epoch() - t0;
+        if (t > timeout) return 0;
+        if (io.wait(0.02) === 1) serviceEvents(); // interrupts still run during pulseIn()
+        const v = call('pin.read', { pin });
+        if (start < 0 && level !== state && v === state) start = io.epoch();
+        else if (start >= 0 && v !== state) return (io.epoch() - start) * 1e6;
+        level = v;
+      }
+    },
+  };
 }

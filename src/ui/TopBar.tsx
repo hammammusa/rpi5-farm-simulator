@@ -6,6 +6,7 @@ import { useT } from '../i18n';
 export const TABS: [Tab, string, string][] = [
   ['circuit', 'Circuit', '⚡'],
   ['python', 'Python', '🐍'],
+  ['arduino', 'Arduino IDE', '♾'],
   ['nextion', 'Nextion', '📟'],
   ['farm', 'Smart Farm', '🌱'],
   ['web', 'Web', '🌐'],

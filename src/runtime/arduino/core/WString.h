@@ -3,9 +3,12 @@
 #include <stdint.h>
 #include <stddef.h>
 
+class __FlashStringHelper;
+
 class String {
  public:
   String(const char *s = "");
+  String(const __FlashStringHelper *s) : String((const char *)s) {}
   String(const String &s);
   String(String &&s);
   String(char c);

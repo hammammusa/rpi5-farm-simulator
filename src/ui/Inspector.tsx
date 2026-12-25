@@ -211,6 +211,11 @@ export function Inspector() {
             {t('ESP32: MicroPython programs run in the official MicroPython 1.29 WebAssembly port; Arduino sketches are compiled by Clang/LLVM 22 to WebAssembly with the simulator’s Arduino-ESP32 core subset. The Xtensa CPU, ESP-IDF, FreeRTOS and the radio are not emulated; Wi-Fi is a virtual LAN.')}
           </p>
         )}
+        {useApp.getState().doc.components.some((c) => c.type === 'arduino_uno') && (
+          <p className="muted small">
+            {t('Arduino Uno: sketches are built like the Arduino IDE does (merged tabs, prototypes, library discovery, avr-gcc style messages) but compiled by Clang/LLVM 22 to WebAssembly and run on the simulator’s Arduino AVR core API. The ATmega328P is not emulated instruction by instruction: no register access (PORTB, TCCR1A …), int is 32-bit instead of 16-bit, and the size report is an estimate.')}
+          </p>
+        )}
         {useApp.getState().doc.components.some((c) => c.type === 'wb74') && (
           <p className="muted small">
             {t('Wiren Board 7.4: wb-rules scripts run in a QuickJS sandbox against simulated wb-mqtt-gpio/adc/w1/serial drivers and an MQTT broker. Debian/Linux, the web interface and CAN are not emulated.')}

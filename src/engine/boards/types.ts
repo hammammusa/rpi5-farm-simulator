@@ -10,7 +10,7 @@ export type LanguageId = 'python' | 'micropython' | 'arduino' | 'wbrules';
 export const LANGUAGES: Record<LanguageId, { label: string; ext: string; engine: string }> = {
   python: { label: 'Python 3 (Raspberry Pi OS)', ext: '.py', engine: 'CPython 3.13 (Pyodide, WebAssembly)' },
   micropython: { label: 'MicroPython', ext: '.py', engine: 'MicroPython 1.29 (official WebAssembly port)' },
-  arduino: { label: 'Arduino C++', ext: '.ino', engine: 'Clang/LLVM 22 compiled to WebAssembly (YoWASP) + simulator Arduino-ESP32 core' },
+  arduino: { label: 'Arduino C++', ext: '.ino', engine: 'Clang/LLVM 22 compiled to WebAssembly (YoWASP) + simulator Arduino core (ESP32 or AVR/Uno API)' },
   wbrules: { label: 'wb-rules (JavaScript ES5)', ext: '.js', engine: 'QuickJS (WebAssembly sandbox) + simulator wb-rules engine' },
 };
 
@@ -63,4 +63,6 @@ export interface BoardDefinition {
   sources: string[];
   /** what the simulation does NOT model for this board */
   limits: string;
+  /** how messages name a pin: GPIO number (ESP32) or silkscreen label (Arduino: D13, A0) */
+  pinNames?: 'gpio' | 'label';
 }

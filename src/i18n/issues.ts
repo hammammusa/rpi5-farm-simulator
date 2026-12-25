@@ -295,6 +295,18 @@ Object.assign(ISSUE_TEXT, {
     en: { title: '{board}: {v} V on {pin} ({label})', explain: 'ESP32 GPIO pins are 3.3 V logic (absolute maximum 3.6 V) and are not 5 V tolerant. A 5 V signal (HC-SR04 echo, 5 V module output) needs a voltage divider or level shifter; never connect 5 V or an external supply to a GPIO.' },
     ar: { title: '{board}: جهد {v} فولت على {pin} ({label})', explain: 'أطراف GPIO في ESP32 تعمل بمنطق 3.3 فولت (الحد الأقصى المطلق 3.6 فولت) ولا تتحمل 5 فولت. الإشارة ذات 5 فولت (مثل ECHO في HC-SR04 أو مخرج وحدة تعمل بـ5 فولت) تحتاج مقسم جهد أو محول مستوى، ولا تصل 5 فولت أو مصدراً خارجياً بطرف GPIO أبداً.' },
   },
+  E_UNO_OVERVOLTAGE: {
+    en: { title: '{board}: {v} V on {pin}', explain: 'The ATmega328P runs at 5 V: an I/O pin must stay between −0.5 V and VCC + 0.5 V (5.5 V). A higher voltage (a 9 V/12 V supply, a motor) or a negative one destroys the input protection diodes and then the chip. Use a voltage divider, an optocoupler or a transistor stage.' },
+    ar: { title: '{board}: جهد {v} فولت على {pin}', explain: 'متحكم ATmega328P يعمل بـ5 فولت: يجب أن يبقى جهد كل طرف بين −0.5 و5.5 فولت. الجهد الأعلى (مصدر 9 أو 12 فولت أو محرك) أو الجهد السالب يتلف ثنائيات الحماية ثم المتحكم نفسه. استخدم مقسم جهد أو عازلاً ضوئياً أو مرحلة ترانزستور.' },
+  },
+  E_UNO_SHORT: {
+    en: { title: '{board}: {pin} output short-circuited ({ma} mA)', explain: 'An ATmega328P pin is rated 20 mA, absolute maximum 40 mA. This output drives almost no resistance (a pin wired straight to GND/5V, an LED without resistor). Add a 220 Ω–1 kΩ resistor or remove the short — on a real Uno the pin (or the whole chip) burns out.' },
+    ar: { title: '{board}: قصر على المخرج {pin} ({ma} مللي أمبير)', explain: 'طرف ATmega328P مصمم لـ20 مللي أمبير والحد الأقصى المطلق 40 مللي أمبير. هذا المخرج موصول بمقاومة شبه صفرية (طرف موصول مباشرة بـGND أو 5V، أو LED بلا مقاومة). أضف مقاومة 220 أوم إلى 1 كيلو أوم أو أزل القصر — في الأردوينو الحقيقي يحترق الطرف أو المتحكم كله.' },
+  },
+  W_UNO_OVERCURRENT: {
+    en: { title: '{board}: {pin} drives {ma} mA', explain: 'Keep each Uno pin at or below {limit} mA (40 mA absolute maximum, 200 mA for the whole chip). Drive motors, relays, lamps and LED strips through a transistor, MOSFET or driver module.' },
+    ar: { title: '{board}: الطرف {pin} يمرر {ma} مللي أمبير', explain: 'أبقِ تيار كل طرف في Uno عند {limit} مللي أمبير أو أقل (الحد الأقصى المطلق 40 مللي أمبير، و200 مللي أمبير للمتحكم كله). شغّل المحركات والريليه والمصابيح وشرائط LED عبر ترانزستور أو MOSFET أو وحدة تشغيل.' },
+  },
   E_MCU_SHORT: {
     en: { title: '{board}: {pin} output short-circuited ({ma} mA)', explain: 'The output drives a near-zero resistance. An ESP32 GPIO is designed for about 20 mA (absolute maximum 40 mA). Add a resistor or remove the short.' },
     ar: { title: '{board}: قصر على المخرج {pin} ({ma} مللي أمبير)', explain: 'المخرج موصول بمقاومة شبه صفرية. صُمم طرف GPIO في ESP32 لنحو 20 مللي أمبير (الحد الأقصى المطلق 40 مللي أمبير). أضف مقاومة أو أزل القصر.' },

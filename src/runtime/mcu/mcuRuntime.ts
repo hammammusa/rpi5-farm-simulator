@@ -5,9 +5,10 @@
 import { SimError, type Simulator } from '../../engine/simulator';
 import type { LanguageId } from '../../engine/boards/types';
 import { CTL, DATA_BYTES, createShared, type PyErrorInfo, type SharedBuffers } from '../protocol';
-import { mcuCall, mcuPost, type McuHooks } from './dispatch';
+import { ConsoleRx, mcuCall, mcuPost, type McuHooks } from './dispatch';
 import type { McuWorkerOut } from './protocol';
-import { compileSketch } from '../arduino/compiler';
+import { compileSketch, type BrowserCompileResult } from '../arduino/compiler';
+import { installedLibraries } from '../arduino/uno/installed';
 
 export type McuState = 'idle' | 'loading' | 'running' | 'stopping';
 
@@ -21,6 +22,17 @@ export interface McuCallbacks {
   stderr(text: string): void;
   state(s: McuState, detail?: string): void;
   done(r: McuRunResult): void;
+  /** Arduino Uno: result of the arduino-cli style build (for the IDE's Output panel) */
+  compiled?(r: BrowserCompileResult): void;
+  /** Arduino Uno: the sketch called Serial.begin(baud) */
+  baud?(baud: number): void;
+}
+
+export interface McuRunOptions {
+  /** an already compiled sketch (Arduino IDE Upload): run it without compiling again */
+  wasm?: Uint8Array;
+  /** Arduino Uno: verbose compile output */
+  verbose?: boolean;
 }
 
 export class McuRuntime {
@@ -37,6 +49,12 @@ export class McuRuntime {
   private enc = new TextEncoder();
   private hooks: McuHooks;
   private compileToken: object | null = null;
+  /** Arduino Uno: bytes from the Serial Monitor to the board */
+  readonly rx = new ConsoleRx();
+  /** Arduino Uno: the sketch in the board's flash (kept across reset and power cycles) */
+  flashed: Uint8Array | null = null;
+  /** Arduino Uno: baud rate of the sketch's Serial.begin() (0 = not started) */
+  boardBaud = 0;
 
   constructor(
     private sim: Simulator,
@@ -44,7 +62,26 @@ export class McuRuntime {
     private cb: McuCallbacks,
     private base: string,
   ) {
-    this.hooks = { console: (t) => this.cb.stdout(t) };
+    this.hooks = {
+      console: (t) => this.cb.stdout(t),
+      rx: this.rx,
+      baud: (b) => {
+        this.boardBaud = b;
+        this.cb.baud?.(b);
+      },
+    };
+  }
+
+  get isUno() {
+    return this.sim.controllers.get(this.id)?.def.type === 'arduino_uno';
+  }
+
+  /** Serial Monitor → board: bytes at the monitor's baud rate (TX LED of the 16U2 is the board's RX LED) */
+  serialSend(bytes: number[], monitorBaud: number) {
+    this.rx.send(bytes, this.sim.clock.now(), monitorBaud);
+    const rt = this.sim.rtOf(this.id);
+    rt.rxAt = this.sim.clock.now() + (bytes.length * 10) / monitorBaud;
+    this.sim.notify();
   }
 
   private setState(s: McuState, detail?: string) {
@@ -61,11 +98,28 @@ export class McuRuntime {
     return new Promise((r) => this.waiters.push(r));
   }
 
-  async run(lang: LanguageId, files: { name: string; content: string }[], main: string) {
+  async run(lang: LanguageId, files: { name: string; content: string }[], main: string, opts: McuRunOptions = {}) {
     if (this.busy) await this.stop();
     this.lastRun = null;
-    let wasm: Uint8Array | undefined;
-    if (lang === 'arduino') {
+    let wasm: Uint8Array | undefined = opts.wasm;
+    const uno = this.isUno;
+    if (lang === 'arduino' && !wasm && uno) {
+      this.setState('loading', 'Compiling sketch…');
+      const token = (this.compileToken = {});
+      const r = await compileSketch(this.base, files, main, this.id, (t) => this.cb.state(this.state, t), { installed: installedLibraries.get(), verbose: !!opts.verbose });
+      if (this.compileToken !== token) return;
+      this.compileToken = null;
+      this.cb.compiled?.(r);
+      if (!r.ok) {
+        this.lastRun = { status: 'error', error: { type: 'CompileError', message: r.error?.message ?? 'Compilation error', traceback: r.log, file: r.error?.file, line: r.error?.line } as any };
+        this.setState('idle');
+        this.cb.done(this.lastRun);
+        for (const f of this.waiters.splice(0)) f(this.lastRun);
+        return;
+      }
+      wasm = r.wasm;
+    }
+    if (lang === 'arduino' && !wasm) {
       this.setState('loading', 'Compiling…');
       const token = (this.compileToken = {});
       const r = await compileSketch(this.base, files, main, this.id, (t) => this.cb.state(this.state, t));
@@ -82,6 +136,9 @@ export class McuRuntime {
       this.cb.stdout(`[compiled in ${(r.ms / 1000).toFixed(1)} s, ${r.wasm!.length} bytes of WebAssembly]\n`);
       wasm = r.wasm;
     }
+    if (uno && wasm) this.flashed = wasm.slice();
+    this.rx.reset();
+    this.boardBaud = 0;
     this.shared = createShared();
     this.ctl = new Int32Array(this.shared.ctl);
     this.data = new Uint8Array(this.shared.data);
@@ -101,7 +158,7 @@ export class McuRuntime {
       this.cb.stderr(`[simulator] worker error: ${ev.message ?? ev}\n`);
       this.finish({ status: 'error', error: { type: 'InternalError', message: String(ev.message ?? 'worker error'), traceback: '' } });
     };
-    w.postMessage({ type: 'run', lang, base: this.base, shared: this.shared, tzOffset: -new Date().getTimezoneOffset() * 60, files, main, folder: this.id, wasm });
+    w.postMessage({ type: 'run', lang, base: this.base, shared: this.shared, tzOffset: -new Date().getTimezoneOffset() * 60, files, main, folder: this.id, wasm, board: uno ? 'uno' : 'esp32', eeprom: uno ? this.sim.eeprom(this.id).slice() : undefined });
   }
 
   /** Stop the program; resolves once it has really ended. */
@@ -162,6 +219,11 @@ export class McuRuntime {
         if (this.state === 'loading') this.setState('running', m.engine);
         break;
       case 'stdout':
+        if (this.isUno) {
+          // the TX LED blinks while the 16U2 forwards the bytes to the PC
+          this.sim.rtOf(this.id).txAt = this.sim.clock.now();
+          this.sim.notify();
+        }
         this.cb.stdout(m.text);
         break;
       case 'stderr':

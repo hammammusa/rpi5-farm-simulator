@@ -16,6 +16,10 @@ export type McuWorkerIn = {
   folder: string;
   /** Arduino: the compiled sketch */
   wasm?: Uint8Array;
+  /** Arduino: which core the sketch was built for */
+  board?: 'esp32' | 'uno';
+  /** non-volatile EEPROM contents of the board (Uno) */
+  eeprom?: Uint8Array;
 };
 
 export type McuWorkerOut =

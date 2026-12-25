@@ -7,6 +7,8 @@ export interface BrowserCompileResult {
   error?: any;
   log: string;
   ms: number;
+  sizes?: { flash: number; ram: number };
+  libraries?: { name: string; version: string; folder: string }[];
 }
 
 let worker: Worker | null = null;
@@ -33,10 +35,10 @@ function ensure() {
   return worker;
 }
 
-export function compileSketch(base: string, files: { name: string; content: string }[], main: string, folder: string, progress: (t: string) => void): Promise<BrowserCompileResult> {
+export function compileSketch(base: string, files: { name: string; content: string }[], main: string, folder: string, progress: (t: string) => void, uno?: CompileIn['uno']): Promise<BrowserCompileResult> {
   const id = seq++;
   return new Promise((resolve) => {
     pending.set(id, { resolve, progress });
-    ensure().postMessage({ id, base, files, main, folder } satisfies CompileIn);
+    ensure().postMessage({ id, base, files, main, folder, uno } satisfies CompileIn);
   });
 }

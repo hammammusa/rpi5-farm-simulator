@@ -153,7 +153,7 @@ export class Simulator {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   }
-  private notify() {
+  notify() {
     this.version++;
     if (this.notifyQueued) return;
     this.notifyQueued = true;
@@ -1423,6 +1423,8 @@ export class Simulator {
   }
 
   // ------------------------------------------------------------ other controllers (ESP32, Wiren Board …)
+  private eeproms = new Map<string, Uint8Array>();
+
   controller(id: string): ControllerIO {
     const io = this.controllers.get(id);
     if (!io) throw new SimError('RuntimeError', `Controller "${id}" is not in the workspace.`);
@@ -1477,7 +1479,7 @@ export class Simulator {
     this.boardPin(io, rx, 'in');
     for (const p of [tx, rx]) {
       const owner = io.claims.get(p);
-      if (owner && owner !== `UART${n}`) throw new SimError('OSError', `GPIO${p} is already used by ${owner}`);
+      if (owner && owner !== `UART${n}` && !(io.def.pinNames === 'label' && owner.startsWith('pinMode('))) throw new SimError('OSError', `${this.pinLabel(io, p)} is already used by ${owner}`);
     }
     io.claims.set(tx, `UART${n}`);
     io.claims.set(rx, `UART${n}`);
@@ -1485,8 +1487,11 @@ export class Simulator {
     Object.assign(io.pin(rx)!, { mode: 'alt', alt: `UART${n} RX`, pull: 'none' });
     this.uarts.set(key, { baud, port: `UART${n}`, ctrl: id, tx, rx });
     this.rxq.set(key, []);
-    this.pyEvent('bus', `${id}: UART${n} opened at ${baud} baud (TX GPIO${tx}, RX GPIO${rx})`);
+    this.pyEvent('bus', `${id}: ${io.def.pinNames === 'label' ? (n === 0 ? 'Serial (USART0)' : 'SoftwareSerial') : `UART${n}`} opened at ${baud} baud (TX ${this.pinLabel(io, tx)}, RX ${this.pinLabel(io, rx)})`);
     this.evaluate(t);
+    // another part on the TX or RX net (a module wired to D0/D1)
+    const nets = this.mcuBusNets(id, [tx, rx]);
+    return { wired: nets.some((nid) => nid !== undefined && [...this.net.nets[nid].comps].some((c) => c !== id)) };
   }
 
   mcuUartClose(id: string, n: number) {
@@ -1529,7 +1534,7 @@ export class Simulator {
   boardPin(io: ControllerIO, num: number, use: 'in' | 'out' | 'pwm' | 'adc' | 'any' = 'any') {
     const p = io.byNum.get(num);
     const fam = io.def.family;
-    const name = fam === 'mcu' ? `GPIO${num}` : String(num);
+    const name = io.def.pinNames === 'label' ? p?.label ?? `pin ${num}` : fam === 'mcu' ? `GPIO${num}` : String(num);
     if (!p) throw new SimError('ValueError', `invalid pin: ${name} is not available on the ${io.def.model}`);
     if (p.caps.flash) throw new SimError('ValueError', `${name} (${p.label}) is connected to the module's SPI flash and cannot be used as a GPIO`);
     if ((use === 'out' || use === 'pwm') && !p.caps.output) throw new SimError('ValueError', `${name} is input-only (GPIO34–39 have no output driver)`);
@@ -1538,14 +1543,19 @@ export class Simulator {
   }
 
   private mcuPinName(io: ControllerIO, num: number) {
-    return `${this.comp(io.id)?.label || io.id} ${io.def.family === 'mcu' ? `GPIO${num}` : io.byNum.get(num)?.label ?? num}`;
+    return `${this.comp(io.id)?.label || io.id} ${io.def.family === 'mcu' && io.def.pinNames !== 'label' ? `GPIO${num}` : io.byNum.get(num)?.label ?? num}`;
+  }
+
+  /** short pin name for messages: GPIO23 on an ESP32, D13 / A0 on an Arduino */
+  private pinLabel(io: ControllerIO, num: number) {
+    return io.def.pinNames === 'label' ? io.byNum.get(num)?.label ?? String(num) : `GPIO${num}`;
   }
 
   mcuSetup(id: string, num: number, mode: 'input' | 'output', pull: 'up' | 'down' | 'none', owner: string, initial = 0, t?: number) {
     const io = this.requireBoard(id);
     const p = this.boardPin(io, num, mode === 'output' ? 'out' : 'in');
     const cur = io.claims.get(num);
-    if (cur && cur !== owner) throw new SimError('OSError', `GPIO${num} is already in use by ${cur}`);
+    if (cur && cur !== owner) throw new SimError('OSError', `${this.pinLabel(io, num)} is already in use by ${cur}`);
     io.claims.set(num, owner);
     const g = io.pins.get(num)!;
     if (mode === 'input' && pull !== 'none' && !(pull === 'up' ? p.caps.pullUp : p.caps.pullDown)) {
@@ -1576,7 +1586,7 @@ export class Simulator {
     const io = this.requireBoard(id);
     this.boardPin(io, num, 'out');
     const g = io.pins.get(num)!;
-    if (g.mode !== 'output' && g.mode !== 'pwm') throw new SimError('OSError', `GPIO${num} is not configured as an output`);
+    if (g.mode !== 'output' && g.mode !== 'pwm') throw new SimError('OSError', `${this.pinLabel(io, num)} is not configured as an output`);
     const nv: 0 | 1 = v ? 1 : 0;
     const changed = g.mode !== 'output' || g.value !== nv;
     g.mode = 'output';
@@ -1591,7 +1601,7 @@ export class Simulator {
     const io = this.requireBoard(id);
     this.boardPin(io, num, 'pwm');
     const g = io.pins.get(num)!;
-    if (g.mode === 'input' && io.claims.has(num) && !io.claims.get(num)!.startsWith('pwm')) throw new SimError('OSError', `GPIO${num} is configured as an input`);
+    if (g.mode === 'input' && io.claims.has(num) && !io.claims.get(num)!.startsWith('pwm') && io.def.pinNames !== 'label') throw new SimError('OSError', `GPIO${num} is configured as an input`);
     io.claims.set(num, io.claims.get(num) ?? 'pwm');
     g.mode = 'pwm';
     g.pwmFreq = Math.max(0, freq);
@@ -1664,6 +1674,92 @@ export class Simulator {
     }
     const raw = Math.round(Math.max(0, Math.min(1, v / full)) * 4095);
     return { raw, volts: Math.max(0, Math.min(full, v)) };
+  }
+
+  /**
+   * Voltage on a controller pin through the circuit (null when nothing drives the net). Used by
+   * the Arduino Uno core, which does the 10-bit conversion against its own reference.
+   */
+  mcuVolts(id: string, num: number, t = this.clock.now()): number | null {
+    const io = this.requireBoard(id);
+    if (!io.byNum.has(num)) return null;
+    const netId = this.net.boardNet.get(id)?.get(num);
+    const g = io.pins.get(num);
+    if (g && (g.mode === 'output' || g.mode === 'pwm')) {
+      // a pin driven by the board itself (analogRead of an output reads its own level)
+      if (netId === undefined || ![...this.net.nets[netId].comps].some((c) => c !== id)) return g.mode === 'pwm' ? io.def.logicV * g.pwmDuty : g.value ? io.def.logicV : 0;
+    }
+    if (netId === undefined || ![...this.net.nets[netId].comps].some((c) => c !== id)) {
+      if (g?.pull === 'up') return io.def.logicV;
+      if (num < 30) this.issueOnce('W_FLOATING_ADC', { pin: this.mcuPinName(io, num) }, 'warning', [id]);
+      return null;
+    }
+    const r = this.timeVarying() ? this.solveOnce(this.instantLevels(t), t, false) : this.mainResult();
+    const node = this.net.groundNets.has(netId) ? GND : r.nodeOf.get(netId);
+    if (node === undefined) return null;
+    if (node >= 0 && !r.sol.driven[node]) {
+      if (num < 30) this.issueOnce('W_FLOATING_ADC', { pin: this.mcuPinName(io, num) }, 'warning', [id]);
+      return null;
+    }
+    if (num < 30) this.resolveIssue('W_FLOATING_ADC', (p) => p.pin === this.mcuPinName(io, num));
+    return r.sol.volt(node);
+  }
+
+  /**
+   * pulseIn(): a pulse at `state` that a part schedules on this pin's net (HC-SR04 echo) within
+   * the timeout. Returns its start and end in simulation time, checked through the circuit.
+   */
+  mcuPulse(id: string, num: number, state: 0 | 1, timeoutS: number, t = this.clock.now()): { from: number; until: number } | null {
+    const io = this.requireBoard(id);
+    if (!io.byNum.has(num)) return null;
+    for (const c of this.doc.components) {
+      const r = this.rt.get(c.id);
+      if (!r || typeof r.echoFrom !== 'number' || typeof r.echoUntil !== 'number') continue;
+      if (r.echoUntil <= t || r.echoFrom > t + timeoutS) continue;
+      const mid = (Math.max(r.echoFrom, t) + r.echoUntil) / 2;
+      const during = this.mcuReadLevel(id, num, mid);
+      const after = this.mcuReadLevel(id, num, r.echoUntil + 1e-4);
+      if (during.floating || during.value !== state || after.value === state) continue;
+      if (r.echoFrom < t) continue; // started before pulseIn() began waiting: the next one is measured
+      const width = r.echoUntil - r.echoFrom;
+      if (width > timeoutS) return null;
+      return { from: r.echoFrom, until: r.echoUntil };
+    }
+    return null;
+  }
+
+  /**
+   * SPI transfer of an Arduino (SCK D13, MOSI D11, MISO D12): the SPI part whose clock/data
+   * pins share those nets and whose chip-select net is held LOW by the board answers.
+   */
+  mcuSpi(id: string, bytes: number[]): number[] {
+    const io = this.requireBoard(id);
+    const [sck, mosi, miso] = this.mcuBusNets(id, [13, 11, 12]);
+    for (const c of this.doc.components) {
+      if (!isSPI(c.type)) continue;
+      const m = getPart(c.type);
+      const pn = (m as any).spiPins ?? { sck: 'CLK', mosi: 'DIN', miso: 'DOUT', cs: 'CS', gnd: 'DGND' };
+      if (this.pinNet(c.id, pn.sck) !== sck || this.pinNet(c.id, pn.mosi) !== mosi || (pn.miso && this.pinNet(c.id, pn.miso) !== miso)) continue;
+      if (!this.vis.get(c.id)?.powered || !this.net.groundNets.has(this.pinNet(c.id, pn.gnd))) continue;
+      const csNet = this.pinNet(c.id, pn.cs);
+      const csPin = [...(this.net.boardNet.get(id) ?? new Map()).entries()].find(([, n]) => n === csNet)?.[0];
+      if (csPin === undefined) continue;
+      const g = io.pins.get(csPin);
+      if (!g || g.mode !== 'output' || g.value !== 0) continue;
+      const out = this.device(c.id)!.spiXfer!(bytes);
+      this.pushBusLog({ t: this.clock.now(), bus: 'SPI0', addr: this.pinLabel(io, csPin), dir: 'x', bytes: [...bytes], peer: c.label || m.name, note: `MISO ${out.map((b) => b.toString(16).padStart(2, '0')).join(' ')}` });
+      this.notify();
+      return out;
+    }
+    // nobody selected: MISO is not driven (reads as all ones through the input's leakage)
+    return bytes.map(() => 0xff);
+  }
+
+  /** EEPROM of a controller (Arduino Uno: 1024 bytes, 0xFF when erased); survives program runs */
+  eeprom(id: string): Uint8Array {
+    let e = this.eeproms.get(id);
+    if (!e) this.eeproms.set(id, (e = new Uint8Array(1024).fill(0xff)));
+    return e;
   }
 
   mcuWatch(id: string, num: number, on: boolean, bounceMs = 0) {

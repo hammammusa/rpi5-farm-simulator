@@ -9,6 +9,56 @@ export interface McuHooks {
   console?(text: string): void;
   /** the program asked for a board reset (machine.reset / ESP.restart) */
   reset?(): void;
+  /** bytes the Serial Monitor sent to the board (Arduino Uno USB serial) */
+  rx?: ConsoleRx;
+  /** the sketch opened Serial at this baud rate */
+  baud?(baud: number): void;
+}
+
+/**
+ * Receive side of the Uno's USB serial (ATmega16U2 → USART0 RX): bytes typed in the Serial
+ * Monitor arrive at the board's baud rate into the core's 64-byte ring buffer (63 usable);
+ * bytes that arrive while it is full are lost, as on the real board. With a different baud
+ * rate on the monitor the board receives garbage.
+ */
+export class ConsoleRx {
+  private pending: { t: number; b: number }[] = [];
+  private buf: number[] = [];
+  /** baud rate of Serial.begin() on the board (0 = Serial not started) */
+  boardBaud = 0;
+  /** bytes the board received while its buffer was full */
+  dropped = 0;
+
+  send(bytes: number[], t: number, monitorBaud: number) {
+    if (!this.boardBaud) return; // USART receiver disabled: the bytes are lost
+    const data = monitorBaud === this.boardBaud ? bytes : bytes.map((b, i) => (b * 37 + 91 + i * 13) & 0xff);
+    const start = Math.max(t, this.pending.length ? this.pending[this.pending.length - 1].t : 0);
+    data.forEach((b, i) => this.pending.push({ t: start + ((i + 1) * 10) / monitorBaud, b }));
+  }
+
+  private pump(t: number) {
+    while (this.pending.length && this.pending[0].t <= t) {
+      const e = this.pending.shift()!;
+      if (this.buf.length >= 63) this.dropped++;
+      else this.buf.push(e.b);
+    }
+  }
+
+  any(t: number) {
+    this.pump(t);
+    return this.buf.length;
+  }
+
+  read(t: number) {
+    this.pump(t);
+    return this.buf.length ? this.buf.shift()! : -1;
+  }
+
+  reset() {
+    this.pending = [];
+    this.buf = [];
+    this.boardBaud = 0;
+  }
 }
 
 function hash32(s: string) {
@@ -66,7 +116,23 @@ export function mcuCall(sim: Simulator, id: string, method: string, a: any, t: n
       return Number(/t=(-?\d+)/.exec(txt)![1]) / 1000;
     }
     case 'uart.open':
-      sim.mcuUartOpen(id, a.n, a.tx, a.rx, a.baud, t);
+      return sim.mcuUartOpen(id, a.n, a.tx, a.rx, a.baud, t);
+    case 'console.baud':
+      if (hooks.rx) hooks.rx.boardBaud = Number(a.baud) || 0;
+      hooks.baud?.(Number(a.baud) || 0);
+      return null;
+    case 'console.any':
+      return hooks.rx ? hooks.rx.any(t) : 0;
+    case 'console.read':
+      return hooks.rx ? hooks.rx.read(t) : -1;
+    case 'pin.volts':
+      return sim.mcuVolts(id, a.pin, t);
+    case 'pin.pulse':
+      return sim.mcuPulse(id, a.pin, a.state ? 1 : 0, Number(a.timeout) || 1, t);
+    case 'spi.xfer':
+      return sim.mcuSpi(id, a.d ?? []);
+    case 'eeprom.write':
+      sim.eeprom(id)[a.a & 1023] = a.v & 0xff;
       return null;
     case 'uart.close':
       sim.mcuUartClose(id, a.n);

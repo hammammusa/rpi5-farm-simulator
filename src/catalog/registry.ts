@@ -20,6 +20,7 @@ const ADC = ['smartfarm', 'gpiozero', 'adafruit_ads1x15', 'spidev'];
 export const BASE_META: Record<string, Meta> = {
   rpi5: { group: 'Boards', fidelity: 'full', drivers: ['gpiozero', 'RPi.GPIO', 'lgpio', 'smbus2', 'spidev', 'serial', 'board', 'busio', 'digitalio'], short: 'Pi 5', model: 'Raspberry Pi 5 Model B 8GB', manufacturer: 'Raspberry Pi Ltd' },
   esp32_devkitc: { group: 'Boards', fidelity: 'functional', drivers: ['machine', 'time', 'dht', 'onewire', 'ds18x20', 'neopixel'], short: 'ESP32', model: 'ESP32-DevKitC V4 (ESP32-WROOM-32)', manufacturer: 'Espressif' },
+  arduino_uno: { group: 'Boards', fidelity: 'functional', drivers: ['Arduino AVR core', 'Wire', 'SPI', 'EEPROM', 'SoftwareSerial', 'Servo', 'Stepper', 'Library Manager'], short: 'UNO', model: 'Arduino Uno R3 (ATmega328P)', manufacturer: 'Arduino' },
   wb74: { group: 'Boards', fidelity: 'functional', drivers: ['wb-rules', 'wb-mqtt-gpio', 'wb-mqtt-adc', 'wb-mqtt-w1', 'wb-mqtt-serial'], short: 'WB7', model: 'Wiren Board 7.4', manufacturer: 'Wiren Board' },
   wb_mr6c: { group: 'Actuators & relays', fidelity: 'functional', drivers: ['wb-mqtt-serial', 'minimalmodbus'], short: 'WB-MR6C', model: 'WB-MR6C v2', manufacturer: 'Wiren Board' },
   rs485_climate: { group: 'Environmental sensors', fidelity: 'functional', drivers: ['wb-mqtt-serial', 'minimalmodbus'], short: 'Air 485', model: 'RS-485 temperature/humidity/CO₂ transmitter' },

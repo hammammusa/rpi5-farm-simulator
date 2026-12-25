@@ -4,6 +4,7 @@ import type { ComponentInstance, ProjectDoc } from '../types';
 import { ESP32_DEVKITC } from './esp32';
 import { LANGUAGES, type BoardDefinition, type LanguageId } from './types';
 import { WB74 } from './wb74';
+import { UNO_R3 } from './uno';
 
 export const RPI5_BOARD: BoardDefinition = {
   type: 'rpi5',
@@ -26,7 +27,7 @@ export const RPI5_BOARD: BoardDefinition = {
   limits: 'Functional GPIO/bus model. The BCM2712 CPU and Raspberry Pi OS are not emulated; Python runs in Pyodide (CPython 3.13, WebAssembly).',
 };
 
-export const BOARDS: BoardDefinition[] = [RPI5_BOARD, ESP32_DEVKITC, WB74];
+export const BOARDS: BoardDefinition[] = [RPI5_BOARD, ESP32_DEVKITC, WB74, UNO_R3];
 const BY_TYPE = new Map(BOARDS.map((b) => [b.type, b]));
 
 export function boardDef(type: string): BoardDefinition | null {
@@ -51,6 +52,7 @@ export type { BoardDefinition, BoardPin, LanguageId, PinCaps } from './types';
 export { LANGUAGES } from './types';
 export { ESP32_DEVKITC } from './esp32';
 export { WB74 } from './wb74';
+export { UNO_R3 } from './uno';
 
 /** languages this build can actually run (a board only gets a program in one of these) */
 export const RUNNABLE_LANGUAGES: LanguageId[] = ['python', 'micropython', 'arduino', 'wbrules'];
@@ -111,6 +113,27 @@ while True:
 `,
 };
 
+/** the sketch the Arduino IDE creates for File > New */
+export const UNO_NEW_SKETCH = `void setup() {
+  // put your setup code here, to run once:
+
+}
+
+void loop() {
+  // put your main code here, to run repeatedly:
+
+}
+`;
+
+/** main program file of a controller: Arduino sketches live in a folder of the same name */
+export function mainFileOf(type: string, id: string, lang: LanguageId) {
+  return type === 'arduino_uno' ? `${id}/${id}.ino` : `${id}/main${LANGUAGES[lang].ext}`;
+}
+
+function defaultProgram(type: string, lang: LanguageId) {
+  return type === 'arduino_uno' ? UNO_NEW_SKETCH : DEFAULT_PROGRAMS[lang] ?? '';
+}
+
 /**
  * Every programmable controller other than the Raspberry Pi gets a program: an entry in
  * `doc.controllers` and a main file inside the folder named after its component id.
@@ -126,9 +149,9 @@ export function ensureControllers<T extends Pick<ProjectDoc, 'components' | 'fil
     if (prog && def.languages.includes(prog.language)) continue;
     const lang = def.languages.find((l) => RUNNABLE_LANGUAGES.includes(l));
     if (!lang) continue;
-    const main = `${c.id}/main${LANGUAGES[lang].ext}`;
+    const main = mainFileOf(c.type, c.id, lang);
     controllers = { ...(controllers ?? {}), [c.id]: { language: lang, main } };
-    if (!files.some((f) => f.name === main)) files = [...files, { name: main, content: DEFAULT_PROGRAMS[lang] ?? '' }];
+    if (!files.some((f) => f.name === main)) files = [...files, { name: main, content: defaultProgram(c.type, lang) }];
   }
   return controllers === doc.controllers && files === doc.files ? doc : { ...doc, controllers, files };
 }
@@ -138,7 +161,7 @@ export function setControllerLanguage<T extends Pick<ProjectDoc, 'components' | 
   const c = doc.components.find((k) => k.id === id);
   const def = c && boardDef(c.type);
   if (!def || !def.languages.includes(lang) || !RUNNABLE_LANGUAGES.includes(lang)) return doc;
-  const main = `${id}/main${LANGUAGES[lang].ext}`;
-  const files = doc.files.some((f) => f.name === main) ? doc.files : [...doc.files, { name: main, content: DEFAULT_PROGRAMS[lang] ?? '' }];
+  const main = mainFileOf(c!.type, id, lang);
+  const files = doc.files.some((f) => f.name === main) ? doc.files : [...doc.files, { name: main, content: defaultProgram(c!.type, lang) }];
   return { ...doc, files, controllers: { ...(doc.controllers ?? {}), [id]: { language: lang, main } } };
 }

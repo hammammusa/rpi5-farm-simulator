@@ -49,6 +49,8 @@ export interface McuHostIO {
   tz(): number;
   stdout(text: string): void;
   stderr(text: string): void;
+  /** non-volatile EEPROM image of the board (Arduino Uno: 1024 bytes); writes are also posted as 'eeprom.write' */
+  eeprom?: Uint8Array;
 }
 
 export interface McuRunResult {

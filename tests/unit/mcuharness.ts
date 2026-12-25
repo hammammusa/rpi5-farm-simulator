@@ -3,7 +3,9 @@
 import { loadMicroPython } from '@micropython/micropython-webassembly-pyscript/micropython.mjs';
 import { Simulator, SimError } from '../../src/engine/simulator';
 import type { ProjectDoc } from '../../src/engine/types';
-import { mcuCall, mcuPost } from '../../src/runtime/mcu/dispatch';
+import { ConsoleRx, mcuCall, mcuPost } from '../../src/runtime/mcu/dispatch';
+import { compileUno, type UnoBuildResult } from '../../src/runtime/arduino/uno/toolchain';
+import { defaultInstalled, UNO_LIBRARIES } from '../../src/runtime/arduino/uno/libraries';
 import { runMicroPython, StopSignal, type McuHostIO, type McuRunResult } from '../../src/runtime/mcu/mpHost';
 import { compileArduino, runArduino, type CompileResult } from '../../src/runtime/arduino/arduinoHost';
 
@@ -22,6 +24,8 @@ export class McuHarness {
   stdout = '';
   stderr = '';
   stopRequested = false;
+  /** Arduino Uno: bytes typed in the Serial Monitor */
+  rx = new ConsoleRx();
   /** called at every waiting step with the elapsed simulation seconds */
   onWait: ((h: McuHarness, elapsed: number) => void) | null = null;
 
@@ -49,7 +53,7 @@ export class McuHarness {
 
   io(id: string): McuHostIO {
     const sim = this.sim;
-    const hooks = { console: (t: string) => (this.stdout += t) };
+    const hooks = { console: (t: string) => (this.stdout += t), rx: this.rx };
     return {
       call: (m, a) => {
         if (this.stopRequested) throw new StopSignal();
@@ -80,7 +84,31 @@ export class McuHarness {
       tz: () => 0,
       stdout: (t) => (this.stdout += t),
       stderr: (t) => (this.stderr += t),
+      eeprom: sim.eeprom(id),
     };
+  }
+
+  /** build (arduino-cli style) and run the sketch of the Arduino Uno `id` */
+  async runUno(id: string, seconds = 10, installed: Record<string, string> | 'all' = 'all'): Promise<McuRunResult & { stdout: string; stderr: string; build: UnoBuildResult }> {
+    const doc = this.sim.doc;
+    const prog = doc.controllers?.[id];
+    if (!prog) throw new Error(`no program for ${id}`);
+    const inst = installed === 'all' ? { ...defaultInstalled(), ...Object.fromEntries(UNO_LIBRARIES.map((l) => [l.name, l.versions[0]])) } : installed;
+    const build = await compileUno(runClang, doc.files, prog.main, id, { installed: inst });
+    if (!build.ok) return { status: 'error', error: { type: 'CompileError', message: build.error!.message, traceback: build.output }, stdout: '', stderr: build.output, build };
+    this.limit = seconds;
+    this.t0 = this.now();
+    this.stdout = '';
+    this.stderr = '';
+    this.rx.reset();
+    this.sim.controllerStart(id);
+    let r: McuRunResult;
+    try {
+      r = await runArduino(build.wasm!, this.io(id), 'uno');
+    } finally {
+      this.sim.controllerEnd(id);
+    }
+    return { ...r, stdout: this.stdout, stderr: this.stderr, build };
   }
 
   /** compile and run the Arduino sketch of controller `id` for at most `seconds` of simulation time */

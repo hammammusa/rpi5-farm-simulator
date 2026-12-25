@@ -33,8 +33,21 @@ function flush() {
   lastFlush = performance.now();
 }
 
+let lineFlushes = 0;
+let lineWindow = 0;
 function maybeFlush() {
-  if (outBuf.length + errBuf.length > 8192 || performance.now() - lastFlush > 40) flush();
+  const now = performance.now();
+  if (outBuf.length + errBuf.length > 8192 || now - lastFlush > 40) return flush();
+  // line-buffered like a terminal, so a print() right before a busy loop still shows up;
+  // rate-limited so a print in a tight loop does not flood the main thread with messages
+  if (now - lineWindow > 40) {
+    lineWindow = now;
+    lineFlushes = 0;
+  }
+  if ((outBuf.endsWith('\n') || errBuf.endsWith('\n')) && lineFlushes < 8) {
+    lineFlushes++;
+    flush();
+  }
 }
 
 const simNow = () => readSharedClock(clockF, clockSeq);
@@ -116,11 +129,12 @@ self.onmessage = async (ev: MessageEvent<McuWorkerIn>) => {
         errBuf += t;
         maybeFlush();
       },
+      eeprom: m.eeprom,
     };
     let r;
     if (m.lang === 'arduino') {
-      send({ type: 'started', engine: 'Arduino sketch (Clang → WebAssembly)' });
-      r = await runArduino(m.wasm!, io);
+      send({ type: 'started', engine: m.board === 'uno' ? 'Arduino Uno sketch (Arduino AVR core API, Clang → WebAssembly)' : 'Arduino sketch (Clang → WebAssembly)' });
+      r = await runArduino(m.wasm!, io, m.board ?? 'esp32');
     } else {
       send({ type: 'status', text: 'Loading MicroPython…' });
       const mod = await import(/* @vite-ignore */ `${m.base}micropython/micropython.mjs`);
